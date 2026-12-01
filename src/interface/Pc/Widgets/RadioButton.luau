@@ -348,8 +348,15 @@ local function RadioButton(config: RadioButtonConfig): Frame
     local api = {}
     api._deselect = deselect
     api.Refresh = apply
-    function api.SetActive(newState: boolean)
-        setActiveState(newState, true)
+    function api.SetActive(newState: boolean, silent: boolean?)
+        if newState then
+            for otherRow, otherApi in group do
+                if otherRow ~= row then
+                    (otherApi :: { _deselect: () -> () })._deselect()
+                end
+            end
+        end
+        setActiveState(newState, silent ~= true)
     end
     function api.GetActive(): boolean
         return active
