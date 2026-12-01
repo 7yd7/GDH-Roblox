@@ -100,7 +100,11 @@ for (const e of entries) {
         assetEntries.push(`PACKAGE[${luaEscape(e.name)}] = PACKAGE[${key}]`);
     } else if (e.ext === '.luau' || e.ext === '.lua') {
         const content = buf.toString('utf8');
-        moduleEntries.push(`MODULES[${key}] = function()\n${content}\nend`);
+        if (e.rel.startsWith('Script/')) {
+            dataEntries.push(`PACKAGE[${key}] = ${luaEscape(content)}`);
+        } else {
+            moduleEntries.push(`MODULES[${key}] = function()\n${content}\nend`);
+        }
     } else if (e.ext === '.json') {
         const content = buf.toString('utf8');
         dataEntries.push(`PACKAGE[${key}] = ${luaEscape(content)}`);

@@ -118,6 +118,18 @@ function Window.new(config: WindowConfig)
     root:SetAttribute("GDHWindow", true)
     self.Root = root
 
+    local inputSink = Instance.new("TextButton")
+    inputSink.Name = "InputSink"
+    inputSink.Text = ""
+    inputSink.AutoButtonColor = false
+    inputSink.BackgroundTransparency = 1
+    inputSink.BorderSizePixel = 0
+    inputSink.Size = UDim2.fromScale(1, 1)
+    inputSink.Active = true
+    inputSink.Modal = true
+    inputSink.ZIndex = math.max(0, zIndex - 1)
+    inputSink.Parent = root
+
     local down
 
     down = Instance.new("Frame")
@@ -228,6 +240,13 @@ function Window.new(config: WindowConfig)
     listLayout.Parent = list
     self._listLayout = listLayout
 
+    list.ClipsDescendants = false
+    task.defer(function()
+        if list.Parent ~= nil then
+            list.ClipsDescendants = false
+        end
+    end)
+
     if not self._popup and self._autoHeight then
         self:_startAutoHeightSettle()
     end
@@ -264,7 +283,7 @@ function Window.new(config: WindowConfig)
     titleLabel.BorderSizePixel = 0
 
     titleLabel.Position = UDim2.new(0, 0, 0, 0)
-    titleLabel.Size = UDim2.new(1, 0, 1, -2)
+    titleLabel.Size = UDim2.new(1, 0, 1, -5)
     titleLabel.TextXAlignment = Enum.TextXAlignment.Center
     titleLabel.FontFace = Theme.GetFontFace()
     titleLabel.Text = self._title
@@ -794,8 +813,7 @@ function Window:_setupSmoothScroll(scroll: ScrollingFrame)
                 bar.Visible = false
             end
 
-            local busy = self._smoothHover
-                or self._smoothDrag
+            local busy = self._smoothDrag
                 or math.abs(state.y - state.t) > 0.001
                 or math.abs(state.a - alphaTarget) > 0.001
             if not busy then

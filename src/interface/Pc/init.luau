@@ -68,6 +68,7 @@ export type LibConfig = {
     Title: string?,
     ToggleKey: Enum.KeyCode?,
     Parent: Instance?,
+    CoreGui: boolean?,
 }
 
 function GDH_UI.CreateLib(config: LibConfig?)
@@ -124,37 +125,55 @@ function GDH_UI.CreateLib(config: LibConfig?)
     screenGui.Enabled = false
     screenGui:SetAttribute("GDHUI", true)
 
-    local parent = config.Parent
-    if not parent then
-        local player = game:GetService("Players").LocalPlayer
-        if player then
-            local playerGui = player:FindFirstChildOfClass("PlayerGui")
-                or player:WaitForChild("PlayerGui", 10)
-            if playerGui ~= nil then
-                local ok, folder = pcall(createRuntimeFolder, playerGui)
-                if ok and folder ~= nil then
-                    parent = folder
-                else
-                    parent = playerGui
-                end
-            end
-        end
+    local useCoreGui = config.CoreGui
+    if typeof(useCoreGui) ~= "boolean" then
+        useCoreGui = true
     end
-    if not parent then
+
+    local function playerParent(): Instance?
+        local player = game:GetService("Players").LocalPlayer
+        if not player then
+            return nil
+        end
+        local playerGui = player:FindFirstChildOfClass("PlayerGui")
+            or player:WaitForChild("PlayerGui", 10)
+        if playerGui == nil then
+            return nil
+        end
+        local ok, folder = pcall(createRuntimeFolder, playerGui)
+        if ok and folder ~= nil then
+            return folder
+        end
+        return playerGui
+    end
+
+    local function coreParent(): Instance?
         local okCore, coreGui = pcall(function()
             return game:GetService("CoreGui")
         end)
-        if okCore and coreGui ~= nil then
-            local okFolder, folder = pcall(createRuntimeFolder, coreGui)
-            if okFolder and folder ~= nil then
-                parent = folder
-            end
+        if not okCore or coreGui == nil then
+            return nil
+        end
+        local okFolder, folder = pcall(createRuntimeFolder, coreGui)
+        if okFolder and folder ~= nil then
+            return folder
+        end
+        return coreGui
+    end
+
+    local parent = config.Parent
+    if not parent then
+        if useCoreGui then
+            parent = coreParent() or playerParent()
+        else
+            parent = playerParent() or coreParent()
         end
     end
     screenGui.Parent = parent
     lib._screenGui = screenGui
     genv.GDH_PC_SCREEN_GUI = screenGui
     genv.GDH_GUI_FOLDER = parent
+    genv.GDH_USE_CORE_GUI = useCoreGui
     Keyboard.Protect(screenGui)
 
     local versionStr = "v1.0"
@@ -299,6 +318,22 @@ function GDH_UI.CreateLib(config: LibConfig?)
         iconEnabled = nil,
     }
 
+    local getMouseIcon = function()
+        return UserInputService.MouseIconEnabled
+    end
+    local getMouseBehavior = function()
+        return UserInputService.MouseBehavior
+    end
+    local getRightMouse = function()
+        return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+    end
+    local setMouseIcon = function(value: boolean)
+        UserInputService.MouseIconEnabled = value
+    end
+    local setMouseBehavior = function(value: Enum.MouseBehavior)
+        UserInputService.MouseBehavior = value
+    end
+
     local function readMouseProp(getter: () -> any): any
         local ok, value = pcall(getter)
         if ok then
@@ -308,38 +343,21 @@ function GDH_UI.CreateLib(config: LibConfig?)
     end
 
     local function isCameraLooking(): boolean
-        local pressed = readMouseProp(function()
-            return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-        end)
-        return pressed == true
+        return readMouseProp(getRightMouse) == true
     end
 
     local function forceCursor(allowBehavior: boolean)
         if not cursorState.forced then
-            cursorState.iconEnabled = readMouseProp(function()
-                return UserInputService.MouseIconEnabled
-            end)
+            cursorState.iconEnabled = readMouseProp(getMouseIcon)
             cursorState.forced = true
         end
 
-        local icon = readMouseProp(function()
-            return UserInputService.MouseIconEnabled
-        end)
-        if icon ~= true then
-            pcall(function()
-                UserInputService.MouseIconEnabled = true
-            end)
+        if readMouseProp(getMouseIcon) ~= true then
+            pcall(setMouseIcon, true)
         end
 
-        if allowBehavior then
-            local behavior = readMouseProp(function()
-                return UserInputService.MouseBehavior
-            end)
-            if behavior ~= Enum.MouseBehavior.Default then
-                pcall(function()
-                    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-                end)
-            end
+        if allowBehavior and readMouseProp(getMouseBehavior) ~= Enum.MouseBehavior.Default then
+            pcall(setMouseBehavior, Enum.MouseBehavior.Default)
         end
     end
 
@@ -351,25 +369,107 @@ function GDH_UI.CreateLib(config: LibConfig?)
         local icon = cursorState.iconEnabled
         cursorState.iconEnabled = nil
 
-        pcall(function()
-            UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-        end)
+        pcall(setMouseBehavior, Enum.MouseBehavior.Default)
 
         if icon ~= nil and icon ~= true then
-            pcall(function()
-                UserInputService.MouseIconEnabled = icon
-            end)
+            pcall(setMouseIcon, icon)
         end
     end
 
-    local cursorConn = RunService.RenderStepped:Connect(function()
-        if lib._visible and lib._screenGui.Enabled then
-            forceCursor(not isCameraLooking())
-        else
-            releaseCursor()
+    local ContextActionService = game:GetService("ContextActionService")
+    local INPUT_SINK_ACTION = "GDH_PcInputSink"
+    local inputSinkBound = false
+
+    local function isPointerOverPcGui(pos: Vector3): boolean
+        local sg = lib._screenGui
+        if typeof(sg) ~= "Instance" or not sg.Enabled then
+            return false
         end
-    end)
-    table.insert(lib._connections, cursorConn)
+        for _, child in sg:GetChildren() do
+            if child:IsA("GuiObject") and child.Visible then
+                local abs = child.AbsolutePosition
+                local size = child.AbsoluteSize
+                if size.X > 0 and size.Y > 0
+                    and pos.X >= abs.X and pos.X <= abs.X + size.X
+                    and pos.Y >= abs.Y and pos.Y <= abs.Y + size.Y
+                then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function bindInputSink()
+        if inputSinkBound then
+            return
+        end
+        inputSinkBound = true
+        pcall(function()
+            ContextActionService:BindActionAtPriority(
+                INPUT_SINK_ACTION,
+                function(_name: string, _state: Enum.UserInputState, input: InputObject)
+                    if isPointerOverPcGui(input.Position) then
+                        return Enum.ContextActionResult.Sink
+                    end
+                    return Enum.ContextActionResult.Pass
+                end,
+                false,
+                Enum.ContextActionPriority.High.Value + 10000,
+                Enum.UserInputType.MouseButton1,
+                Enum.UserInputType.Touch
+            )
+        end)
+    end
+
+    local function unbindInputSink()
+        if not inputSinkBound then
+            return
+        end
+        inputSinkBound = false
+        pcall(function()
+            ContextActionService:UnbindAction(INPUT_SINK_ACTION)
+        end)
+    end
+
+    local cursorPoll = 0
+    local cursorConn = nil
+
+    local function stopCursorWatch()
+        if cursorConn ~= nil then
+            cursorConn:Disconnect()
+            cursorConn = nil
+        end
+        unbindInputSink()
+        releaseCursor()
+    end
+
+    local function startCursorWatch()
+        bindInputSink()
+        if cursorConn ~= nil then
+            return
+        end
+        cursorPoll = 0.05
+        cursorConn = RunService.RenderStepped:Connect(function(dt: number)
+            cursorPoll += dt
+            if cursorPoll < 0.05 then
+                return
+            end
+            cursorPoll = 0
+            forceCursor(not isCameraLooking())
+        end)
+    end
+
+    local function syncCursorWatch()
+        if lib._visible and lib._screenGui.Enabled then
+            startCursorWatch()
+        else
+            stopCursorWatch()
+        end
+    end
+
+    lib._syncCursorWatch = syncCursorWatch
+    table.insert(lib._connections, lib._screenGui:GetPropertyChangedSignal("Enabled"):Connect(syncCursorWatch))
 
     lib._forceCursor = forceCursor
     lib._releaseCursor = releaseCursor
@@ -481,6 +581,12 @@ local function applyFadeProgress(targets, p: number)
 end
 
 function GDH_UI:Toggle()
+    local genv = (typeof(getgenv) == "function" and getgenv())
+        or (typeof(_G) == "table" and _G)
+        or {}
+    if genv.GDH_LOADING == true then
+        return
+    end
     local targetProgress = if self._targetProgress == 1 then 0 else 1
     self._targetProgress = targetProgress
     if targetProgress == 1 then
@@ -512,10 +618,12 @@ function GDH_UI:Toggle()
             self._screenGui.Enabled = false
             self._visible = false
             self._releaseCursor()
+            self._syncCursorWatch()
         else
             self._screenGui.Enabled = true
             self._visible = true
             self._forceCursor(true)
+            self._syncCursorWatch()
         end
         return
     end
@@ -525,6 +633,7 @@ function GDH_UI:Toggle()
     if targetProgress == 1 then
         self._screenGui.Enabled = true
         self._visible = true
+        self._syncCursorWatch()
         for _, win in self._windows do
             if win._popup then
                 win:SetVisible(false)
@@ -534,6 +643,7 @@ function GDH_UI:Toggle()
         end
     else
         self._visible = false
+        self._syncCursorWatch()
         Widget.CloseAllDropdowns()
     end
 
@@ -560,9 +670,11 @@ function GDH_UI:Toggle()
                 self._screenGui.Enabled = false
                 self._visible = false
                 self._releaseCursor()
+                self._syncCursorWatch()
             else
                 self._screenGui.Enabled = true
                 self._visible = true
+                self._syncCursorWatch()
 
                 local genv = (typeof(getgenv) == "function" and getgenv())
                     or (typeof(_G) == "table" and _G)
@@ -1745,6 +1857,7 @@ function GDH_UI:CreateWindow(config: CreateWindowConfig)
         list.Name = "List"
         list.BackgroundTransparency = 1
         list.BorderSizePixel = 0
+        list.ClipsDescendants = false
         list.Size = UDim2.new(1, 0, 0, listHeight)
         list.CanvasSize = UDim2.fromScale(0, 0)
         list.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -2183,8 +2296,12 @@ function GDH_UI:Notify(text: string, duration: number?)
 end
 
 function GDH_UI:Destroy()
+    self._visible = false
     if self._releaseCursor then
         self._releaseCursor()
+    end
+    if self._syncCursorWatch then
+        self._syncCursorWatch()
     end
     for _, conn in self._connections do
         conn:Disconnect()

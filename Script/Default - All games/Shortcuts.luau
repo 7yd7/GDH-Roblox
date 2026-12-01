@@ -137,36 +137,31 @@ local shortcutsWindow = UI:CreateWindow({
     AutoHeight = true,
     Searchable = false,
     Keybindable = false,
-    Size = UDim2.fromOffset(S(202), S(170)),
+    Size = UDim2.fromOffset(S(160), S(360)),
 })
 
 shortcutsWindow:AddButton({
     Text = "Rejoin",
-    Description = "Reconnect to the current game",
     Callback = rejoin,
 })
 
 shortcutsWindow:AddButton({
     Text = "Server Hop",
-    Description = "Join a different public server",
     Callback = serverHop,
 })
 
 shortcutsWindow:AddButton({
     Text = "Reset Character",
-    Description = "Reset your character",
     Callback = resetCharacter,
 })
 
 shortcutsWindow:AddButton({
     Text = "Open Mobile UI",
-    Description = "Toggle the mobile interface",
     Callback = openMobileUI,
 })
 
 shortcutsWindow:AddButton({
     Text = "Restart Script",
-    Description = "Restart the GDH UI and scripts",
     Callback = restartScript,
 })
 

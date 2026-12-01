@@ -1,8 +1,5 @@
-local WorkspaceService = workspace
-
 local Storage: any = {}
 
-local GDH_ROOT_NAME = "GDH"
 local MACROS_SUBPATH = "Macros"
 local MACRO_EXTENSION = ".re4"
 local MACRO_FS_DIR = "GDH/Macros"
@@ -58,180 +55,20 @@ local function validSegment(part: string): boolean
     return true
 end
 
-local function ensureRoot(): Folder?
-    local ok, result = pcall(function(): Folder
-        local existing = WorkspaceService:FindFirstChild(GDH_ROOT_NAME)
-        if existing ~= nil and existing:IsA("Folder") then
-            return existing
-        end
-        if existing ~= nil then
-            existing:Destroy()
-        end
-        local folder = Instance.new("Folder")
-        folder.Name = GDH_ROOT_NAME
-        folder.Parent = WorkspaceService
-        return folder
-    end)
-    if ok and typeof(result) == "Instance" then
-        return result
+local function fsDirForPath(path: string?): string
+    local normalized = normalizePath(path)
+    if normalized == "" then
+        return "GDH"
     end
-    return nil
+    return "GDH/" .. normalized
 end
 
-function Storage.Root(): Instance?
-    return ensureRoot()
-end
-
-function Storage:Folder(path: string?): Instance?
-    local current = ensureRoot()
-    if current == nil then
+local function filePathFor(path: string?, name: any): string?
+    local leaf = tostring(name)
+    if not validLeafName(leaf) then
         return nil
     end
-    local parts = splitPath(normalizePath(path))
-    for _, part in parts do
-        if not validSegment(part) then
-            return nil
-        end
-        local child = current:FindFirstChild(part)
-        if child ~= nil and child:IsA("Folder") then
-            current = child
-        else
-            if child ~= nil then
-                child:Destroy()
-            end
-            local folder = Instance.new("Folder")
-            folder.Name = part
-            folder.Parent = current
-            current = folder
-        end
-    end
-    if #parts == 0 then
-        return current
-    end
-    return current
-end
-
-function Storage:Has(path: string?): boolean
-    local parts = splitPath(normalizePath(path))
-    if #parts == 0 then
-        local root = WorkspaceService:FindFirstChild(GDH_ROOT_NAME)
-        return root ~= nil and root:IsA("Folder")
-    end
-    local current = ensureRoot()
-    if current == nil then
-        return false
-    end
-    for _, part in parts do
-        local nextNode = current:FindFirstChild(part)
-        if nextNode == nil then
-            return false
-        end
-        current = nextNode
-    end
-    return true
-end
-
-function Storage:Children(path: string?): { Instance }
-    local node = Storage:Folder(path)
-    if node == nil then
-        return {}
-    end
-    return node:GetChildren()
-end
-
-function Storage:Names(path: string?): { string }
-    local names: { string } = {}
-    for _, child in Storage:Children(path) do
-        table.insert(names, child.Name)
-    end
-    return names
-end
-
-function Storage:Clear(path: string?): number
-    local node = Storage:Folder(path)
-    if node == nil then
-        return 0
-    end
-    local count = 0
-    for _, child in node:GetChildren() do
-        child:Destroy()
-        count += 1
-    end
-    return count
-end
-
-function Storage:Write(path: string?, name: string, data: string): Instance?
-    local parent = Storage:Folder(path)
-    if parent == nil or not validLeafName(tostring(name)) then
-        return nil
-    end
-    local leafName = tostring(name)
-    local existing = parent:FindFirstChild(leafName)
-    if existing ~= nil and existing:IsA("StringValue") then
-        existing.Value = data
-        return existing
-    end
-    if existing ~= nil then
-        existing:Destroy()
-    end
-    local value = Instance.new("StringValue")
-    value.Name = leafName
-    value.Value = data
-    value.Parent = parent
-    return value
-end
-
-function Storage:Read(path: string?, name: string): string?
-    local parent = Storage:Folder(path)
-    if parent == nil then
-        return nil
-    end
-    local existing = parent:FindFirstChild(tostring(name))
-    if existing ~= nil and existing:IsA("StringValue") then
-        return existing.Value
-    end
-    return nil
-end
-
-function Storage:Delete(path: string?, name: string): boolean
-    local parent = Storage:Folder(path)
-    if parent == nil then
-        return false
-    end
-    local existing = parent:FindFirstChild(tostring(name))
-    if existing == nil then
-        return false
-    end
-    existing:Destroy()
-    return true
-end
-
-function Storage:Rename(path: string?, oldName: string, newName: string): Instance?
-    local parent = Storage:Folder(path)
-    if parent == nil then
-        return nil
-    end
-    if not validLeafName(tostring(newName)) then
-        return nil
-    end
-    local existing = parent:FindFirstChild(tostring(oldName))
-    if existing == nil then
-        return nil
-    end
-    local collision = parent:FindFirstChild(tostring(newName))
-    if collision ~= nil then
-        collision:Destroy()
-    end
-    existing.Name = tostring(newName)
-    return existing
-end
-
-local function fsAvailable(): boolean
-    return typeof(writefile) == "function"
-        and typeof(readfile) == "function"
-        and typeof(isfolder) == "function"
-        and typeof(makefolder) == "function"
-        and typeof(isfile) == "function"
+    return fsDirForPath(path) .. "/" .. leaf
 end
 
 local function ensureFsDirectory(folderPath: string)
@@ -242,10 +79,117 @@ local function ensureFsDirectory(folderPath: string)
     local current = ""
     for _, part in parts do
         current = if current == "" then part else current .. "/" .. part
-        if not isfolder(current) then
+        local okIs, isDir = pcall(function()
+            return (isfolder :: any)(current)
+        end)
+        if not okIs or isDir ~= true then
             pcall(makefolder, current)
         end
     end
+end
+
+function Storage.Root(): Instance?
+    return nil
+end
+
+function Storage:Folder(path: string?): Instance?
+    return nil
+end
+
+function Storage:Has(path: string?): boolean
+    if typeof(isfolder) ~= "function" then
+        return false
+    end
+    local ok, exists = pcall(function()
+        return (isfolder :: any)(fsDirForPath(path))
+    end)
+    return ok and exists == true
+end
+
+function Storage:Children(path: string?): { Instance }
+    return {}
+end
+
+function Storage:Names(path: string?): { string }
+    return {}
+end
+
+function Storage:Clear(path: string?): number
+    return 0
+end
+
+function Storage:Write(path: string?, name: string, data: string): any?
+    local filePath = filePathFor(path, name)
+    if filePath == nil or typeof(writefile) ~= "function" then
+        return nil
+    end
+    ensureFsDirectory(fsDirForPath(path))
+    local ok = pcall(function()
+        (writefile :: any)(filePath, data)
+    end)
+    return ok and true or nil
+end
+
+function Storage:Read(path: string?, name: string): string?
+    local filePath = filePathFor(path, name)
+    if filePath == nil or typeof(readfile) ~= "function" or typeof(isfile) ~= "function" then
+        return nil
+    end
+    local okIs, exists = pcall(function()
+        return (isfile :: any)(filePath)
+    end)
+    if not okIs or exists ~= true then
+        return nil
+    end
+    local ok, content = pcall(function()
+        return (readfile :: any)(filePath)
+    end)
+    if ok and typeof(content) == "string" then
+        return content :: string
+    end
+    return nil
+end
+
+function Storage:Delete(path: string?, name: string): boolean
+    local filePath = filePathFor(path, name)
+    if filePath == nil or typeof(delfile) ~= "function" or typeof(isfile) ~= "function" then
+        return false
+    end
+    local okIs, exists = pcall(function()
+        return (isfile :: any)(filePath)
+    end)
+    if not okIs or exists ~= true then
+        return false
+    end
+    return pcall(function()
+        (delfile :: any)(filePath)
+    end)
+end
+
+function Storage:Rename(path: string?, oldName: string, newName: string): any?
+    local oldPath = filePathFor(path, oldName)
+    local newPath = filePathFor(path, newName)
+    if oldPath == nil or newPath == nil or typeof(readfile) ~= "function" or typeof(writefile) ~= "function" then
+        return nil
+    end
+    local okRead, content = pcall(function()
+        return (readfile :: any)(oldPath)
+    end)
+    if not okRead or typeof(content) ~= "string" then
+        return nil
+    end
+    local okWrite = pcall(function()
+        (writefile :: any)(newPath, content :: string)
+    end)
+    if not okWrite then
+        return nil
+    end
+    pcall(function()
+        if typeof(delfile) == "function" then
+            (delfile :: any)(oldPath)
+        end
+    end)
+    return true
 end
 
 local function normalizeMacroName(name: string): string
@@ -263,101 +207,63 @@ local function macroIdFromFileName(fileName: string): string
     return fileName
 end
 
-function Storage:MacrosFolder(): Instance?
-    return Storage:Folder(MACROS_SUBPATH)
-end
-
-function Storage:SaveMacro(name: string, data: string): boolean
-    local macroId = tostring(name)
-    if macroId == "" or not validSegment(macroId) then
-        return false
-    end
-    local macroName = normalizeMacroName(macroId)
-    local savedInstance = false
-    local instanceError: string? = nil
-    local okInstance, instanceResult = pcall(function(): Instance?
-        return Storage:Write(MACROS_SUBPATH, macroName, data)
-    end)
-    if okInstance then
-        savedInstance = instanceResult ~= nil
-    else
-        instanceError = tostring(instanceResult)
-    end
-    local savedFile = false
-    if fsAvailable() then
-        ensureFsDirectory(MACRO_FS_DIR)
-        local okFile = pcall(function()
-            writefile(MACRO_FS_DIR .. "/" .. macroName, data)
-        end)
-        savedFile = okFile
-    end
-    if not savedInstance and not savedFile then
-        if instanceError ~= nil then
-            pcall(warn, "[GDH Storage] macro write failed: " .. instanceError)
-        end
-        return false
-    end
-    return true
-end
-
-function Storage:LoadMacro(name: string): string?
+local function macroFileName(name: string): string?
     local macroId = tostring(name)
     if macroId == "" or not validSegment(macroId) then
         return nil
     end
     local macroName = normalizeMacroName(macroId)
-    local data = Storage:Read(MACROS_SUBPATH, macroName)
-    if data ~= nil then
-        return data
+    if not validLeafName(macroName) then
+        return nil
     end
-    if typeof(readfile) == "function" and typeof(isfile) == "function" then
-        local filePath = MACRO_FS_DIR .. "/" .. macroName
-        if isfile(filePath) then
-            local ok, content = pcall(readfile, filePath)
-            if ok and typeof(content) == "string" then
-                return content
-            end
-        end
-    end
+    return macroName
+end
+
+function Storage:MacrosFolder(): Instance?
     return nil
 end
 
-function Storage:HasMacro(name: string): boolean
-    local macroId = tostring(name)
-    if macroId == "" or not validSegment(macroId) then
+function Storage:SaveMacro(name: string, data: string): boolean
+    local macroName = macroFileName(name)
+    if macroName == nil or typeof(writefile) ~= "function" then
         return false
     end
-    local macroName = normalizeMacroName(macroId)
-    local parent = Storage:Folder(MACROS_SUBPATH)
-    if parent ~= nil and parent:FindFirstChild(macroName) ~= nil then
-        return true
+    local filePath = filePathFor(MACROS_SUBPATH, macroName)
+    if filePath == nil then
+        return false
     end
-    if typeof(isfile) == "function" then
-        local ok, found = pcall(function()
-            return isfile(MACRO_FS_DIR .. "/" .. macroName)
-        end)
-        if ok and found then
-            return true
-        end
+    ensureFsDirectory(fsDirForPath(MACROS_SUBPATH))
+    return pcall(function()
+        (writefile :: any)(filePath, data)
+    end)
+end
+
+function Storage:LoadMacro(name: string): string?
+    local macroName = macroFileName(name)
+    if macroName == nil then
+        return nil
     end
-    return false
+    return Storage:Read(MACROS_SUBPATH, macroName)
+end
+
+function Storage:HasMacro(name: string): boolean
+    local macroName = macroFileName(name)
+    if macroName == nil or typeof(isfile) ~= "function" then
+        return false
+    end
+    local filePath = filePathFor(MACROS_SUBPATH, macroName)
+    if filePath == nil then
+        return false
+    end
+    local ok, exists = pcall(function()
+        return (isfile :: any)(filePath)
+    end)
+    return ok and exists == true
 end
 
 function Storage:ListMacros(): { string }
     local ids: { string } = {}
     local seen: { [string]: boolean } = {}
-    local parent = Storage:Folder(MACROS_SUBPATH)
-    if parent ~= nil then
-        for _, child in parent:GetChildren() do
-            if child:IsA("StringValue") then
-                local id = macroIdFromFileName(child.Name)
-                if id ~= "" and seen[id] ~= true then
-                    seen[id] = true
-                    table.insert(ids, id)
-                end
-            end
-        end
-    end
     local listFn = nil
     if typeof(listfolder) == "function" then
         listFn = listfolder
@@ -369,7 +275,7 @@ function Storage:ListMacros(): { string }
             if (isfolder :: any)(MACRO_FS_DIR) then
                 for _, entry in (listFn :: any)(MACRO_FS_DIR) do
                     if typeof(entry) == "string" then
-                        local normalized = string.gsub(entry, "\\", "/")
+                        local normalized = string.gsub(entry :: string, "\\", "/")
                         local slashAt = string.find(normalized, "/[^/]*$")
                         local baseName = normalized
                         if slashAt ~= nil then
@@ -378,10 +284,10 @@ function Storage:ListMacros(): { string }
                         local fullPath = if string.find(normalized, "/", 1, true) ~= nil
                             then normalized
                             else MACRO_FS_DIR .. "/" .. baseName
-                        local isFileOk = pcall(function()
+                        local okIs, found = pcall(function()
                             return (isfile :: any)(fullPath)
                         end)
-                        if isFileOk and baseName ~= "" then
+                        if okIs and found == true and baseName ~= "" then
                             local id = macroIdFromFileName(baseName)
                             if id ~= "" and seen[id] ~= true then
                                 seen[id] = true
@@ -398,21 +304,11 @@ function Storage:ListMacros(): { string }
 end
 
 function Storage:DeleteMacro(name: string): boolean
-    local macroId = tostring(name)
-    if macroId == "" or not validSegment(macroId) then
+    local macroName = macroFileName(name)
+    if macroName == nil then
         return false
     end
-    local macroName = normalizeMacroName(macroId)
-    local removed = Storage:Delete(MACROS_SUBPATH, macroName)
-    if typeof(delfile) == "function" and typeof(isfile) == "function" then
-        local filePath = MACRO_FS_DIR .. "/" .. macroName
-        pcall(function()
-            if isfile(filePath) then
-                (delfile :: any)(filePath)
-            end
-        end)
-    end
-    return removed
+    return Storage:Delete(MACROS_SUBPATH, macroName)
 end
 
 return Storage

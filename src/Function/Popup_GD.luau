@@ -112,15 +112,6 @@ do
 end
 
 local fontBody: Font = Font.new("rbxasset://fonts/families/GoogleSans.json", Enum.FontWeight.Regular)
-do
-    local ok, fontAsset = pcall(Import.Asset, "GoogleSans-Regular.ttf")
-    if ok and typeof(fontAsset) == "string" and fontAsset ~= "" then
-        local okFont, face = pcall(Font.new, fontAsset, Enum.FontWeight.Regular)
-        if okFont and face ~= nil then
-            fontBody = face
-        end
-    end
-end
 
 local panelImage = ""
 local buttonImage = ""
@@ -153,14 +144,26 @@ function Popup_GD.Create(config: PopupConfig?): ScreenGui?
     local cfg = config or {}
 
     local player = Players.LocalPlayer
-    local playerGui = cfg.Parent
-    if not playerGui then
-        playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+    local host: Instance? = cfg.Parent
+    if not host then
+        local folder = genv.GDH_GUI_FOLDER
+        if typeof(folder) == "Instance" and folder.Parent ~= nil then
+            host = folder
+        end
     end
-    if not playerGui then return nil end
+    if not host then
+        local pcGui = genv.GDH_PC_SCREEN_GUI
+        if typeof(pcGui) == "Instance" and pcGui.Parent ~= nil then
+            host = pcGui.Parent
+        end
+    end
+    if not host then
+        host = player and player:FindFirstChildOfClass("PlayerGui")
+    end
+    if not host then return nil end
 
     local screenName = (typeof(cfg.Name) == "string" and cfg.Name ~= "" and cfg.Name) or "GDH_Popup_GD"
-    local existing = playerGui:FindFirstChild(screenName)
+    local existing = host:FindFirstChild(screenName)
     if existing then existing:Destroy() end
 
     local width = if typeof(cfg.Width) == "number" then cfg.Width else 0.34
@@ -232,11 +235,13 @@ function Popup_GD.Create(config: PopupConfig?): ScreenGui?
     responsive.Parent = panel
     applyResponsive(panel)
 
+    local layoutBody: () -> ()
     local camera = workspace.CurrentCamera
     local resizeConn = nil
     if camera then
         resizeConn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
             applyResponsive(panel)
+            task.defer(layoutBody)
         end)
     end
 
@@ -367,7 +372,7 @@ function Popup_GD.Create(config: PopupConfig?): ScreenGui?
     local layoutHold = false
     local lastOkTopScale: number? = nil
 
-    local function layoutBody()
+    layoutBody = function()
         local panelSize = panel.AbsoluteSize
         if panelSize.X <= 0 or panelSize.Y <= 0 then return end
         local panelPos = panel.AbsolutePosition
@@ -388,13 +393,20 @@ function Popup_GD.Create(config: PopupConfig?): ScreenGui?
 
     task.defer(layoutBody)
 
+    local layoutDeadline = os.clock() + 1.5
     local layoutConn: RBXScriptConnection? = nil
     layoutConn = RunService.RenderStepped:Connect(function()
         if screen.Parent == nil then
             if layoutConn then layoutConn:Disconnect() end
+            layoutConn = nil
             return
         end
         layoutBody()
+        if os.clock() >= layoutDeadline then
+            local conn = layoutConn
+            layoutConn = nil
+            if conn then conn:Disconnect() end
+        end
     end)
     screen.Destroying:Connect(function()
         if layoutConn then layoutConn:Disconnect() end
@@ -408,7 +420,7 @@ function Popup_GD.Create(config: PopupConfig?): ScreenGui?
 
     local baseResponsiveScale = responsive.Scale
     responsive.Scale = baseResponsiveScale * 0.5
-    screen.Parent = playerGui
+    screen.Parent = host
 
     local openScaleTween = TweenService:Create(responsive,
         TweenInfo.new(0.8, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out),

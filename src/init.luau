@@ -12,7 +12,6 @@ local Popup_GD = Import("Function/Popup_GD")
 genv.GDH_POPUP_GD = Popup_GD
 
 local Conceal = Import("Function/Conceal")
-Conceal.Install()
 
 local UserInputService = game:GetService("UserInputService")
 local UI = genv.GDH_UI
@@ -38,6 +37,10 @@ genv.GDH_READY_TEXT = Popup_GD.Text(
     .. action .. ' <font color="#FFFF00"><b>' .. target .. '</b></font> to open it.'
 )
 
+if genv.GDH_LOADING == true then
+    return
+end
+
 if UI and UI._screenGui and UI._screenGui.Parent then
     task.defer(function()
         local okInfo, InfoScreen = pcall(Import, "interface/GD/InfoScreen")
@@ -57,11 +60,91 @@ if UI and UI._screenGui and UI._screenGui.Parent then
     return
 end
 
+genv.GDH_LOADING = true
+
+local loading: any = nil
+do
+    local okLoading, LoadingScreen = pcall(Import, "interface/GD/LoadingScreen")
+    if okLoading and LoadingScreen and typeof(LoadingScreen.Show) == "function" then
+        loading = LoadingScreen.Show({
+            Name = "GDH_LoadingScreen",
+            Title = "Loading",
+            Body = "Initializing...",
+            ButtonText = "Cancel",
+            Width = 0.34,
+            Height = 0.40,
+            Dim = 0.41,
+            PanelWidth = 0.42,
+            OnCancel = function()
+                genv.GDH_LOADING = false
+                if typeof(genv.GDH_Kill) == "function" then
+                    pcall(genv.GDH_Kill)
+                elseif genv.GDH_UI and genv.GDH_UI._screenGui then
+                    pcall(function()
+                        genv.GDH_UI._screenGui:Destroy()
+                    end)
+                    genv.GDH_UI = nil
+                end
+            end,
+        })
+    end
+end
+
+local function isLoadingCancelled(): boolean
+    if loading and typeof(loading.IsCancelled) == "function" and loading.IsCancelled() then
+        genv.GDH_LOADING = false
+        if typeof(genv.GDH_Kill) == "function" then
+            pcall(genv.GDH_Kill)
+        elseif genv.GDH_UI and genv.GDH_UI._screenGui then
+            pcall(function()
+                genv.GDH_UI._screenGui:Destroy()
+            end)
+            genv.GDH_UI = nil
+        end
+        return true
+    end
+    return false
+end
+
+local function setLoadingProgress(progress: number, statusText: string, waitTime: number?)
+    if loading and typeof(loading.SetProgress) == "function" then
+        loading.SetProgress(progress, statusText)
+    end
+    if typeof(waitTime) == "number" and waitTime > 0 then
+        task.wait(waitTime)
+    end
+end
+
+setLoadingProgress(0.15, "Loading assets...", 0.05)
+if typeof(Import.Asset) == "function" then
+    pcall(Import.Asset, "Assets/GD/square01_001-uhd.png")
+    pcall(Import.Asset, "Assets/GD/Button.png")
+    pcall(Import.Asset, "Assets/GD/slider.png")
+    pcall(Import.Asset, "Assets/GD/bar_tile.png")
+end
+if typeof(Import.Font) == "function" then
+    pcall(Import.Font, "Assets/GD/PUSAB___.otf", "Pusab")
+end
+if isLoadingCancelled() then return nil end
+
+setLoadingProgress(0.35, "Loading interface...", 0.05)
 local GDH_UI = Import("interface/Pc/init")
 
+local coreGuiSetting = true
+local MapSettings = Import("Function/MapSettings")
+if type(MapSettings) == "table" and type(MapSettings.UseCoreGui) == "function" then
+    local ok, value = pcall(MapSettings.UseCoreGui)
+    if ok and type(value) == "boolean" then
+        coreGuiSetting = value
+    end
+end
+if isLoadingCancelled() then return nil end
+
+setLoadingProgress(0.60, "Initializing UI...", 0.05)
 UI = GDH_UI.CreateLib({
     Title = "GDH",
     ToggleKey = Enum.KeyCode.G,
+    CoreGui = coreGuiSetting,
 })
 
 genv.GDH_UI = UI
@@ -69,35 +152,7 @@ if UI and UI._screenGui then
     Conceal.Register(UI._screenGui)
     Conceal.Register(UI._screenGui.Parent)
 end
-
-task.defer(function()
-    local okInfo, InfoScreen = pcall(Import, "interface/GD/InfoScreen")
-    if okInfo and InfoScreen and typeof(InfoScreen.ShowOnce) == "function" then
-        InfoScreen.ShowOnce({
-            Name = "GDH_InfoScreen",
-            Title = "Info",
-            ButtonText = "OK",
-            Width = 0.34,
-            Height = 0.40,
-            Dim = 0.41,
-            PanelWidth = 0.42,
-            Body = genv.GDH_INFO_TEXT,
-        })
-    end
-end)
-
-local MobileBoot = Import("interface/Mobile/init")
-if typeof(MobileBoot) == "function" then
-    task.spawn(function()
-        local okMobile, errMobile = pcall(MobileBoot)
-        if not okMobile then
-            warn("[GDH] Mobile init: " .. tostring(errMobile))
-        elseif genv.GDH_MOBILE_UI then
-            Conceal.Register(genv.GDH_MOBILE_UI)
-            Conceal.Register(genv.GDH_MOBILE_UI.Parent)
-        end
-    end)
-end
+if isLoadingCancelled() then return nil end
 
 local function sweepStaleUI(): ()
     local containers: { Instance } = {}
@@ -202,24 +257,51 @@ local function relativeTo(moduleKey: string, prefix: string): string?
     return nil
 end
 
-local function loadGDHScripts(folderPrefix: string, scriptScope: string?, skip: { [string]: boolean }?): number
-    if not genv.GDH_MODULES then
-        return 0
-    end
-    local matching: { string } = {}
+local function collectMatchingScripts(folderPrefix: string, skip: { [string]: boolean }?): { [string]: () -> any }
+    local factories: { [string]: () -> any } = {}
     local directKey = string.sub(folderPrefix, 1, #folderPrefix - 1)
-    for moduleKey in pairs(genv.GDH_MODULES) do
+    local function consider(moduleKey: string, factory: () -> any)
         local isMatch = (string.sub(moduleKey, 1, #folderPrefix) == folderPrefix
                 and string.sub(moduleKey, -5) == ".luau")
             or (moduleKey == directKey and string.sub(directKey, -5) == ".luau")
         local relative = relativeTo(moduleKey, folderPrefix)
         if isMatch and not (skip ~= nil and relative ~= nil and skip[relative]) then
-            table.insert(matching, moduleKey)
+            factories[moduleKey] = factory
         end
+    end
+
+    if genv.GDH_MODULES then
+        for moduleKey, factory in pairs(genv.GDH_MODULES) do
+            if type(factory) == "function" then
+                consider(moduleKey, factory)
+            end
+        end
+    end
+    if genv.GDH_PACKAGE and typeof(loadstring) == "function" then
+        for moduleKey, source in pairs(genv.GDH_PACKAGE) do
+            if type(source) == "string" and factories[moduleKey] == nil and string.sub(moduleKey, -5) == ".luau" then
+                consider(moduleKey, function()
+                    local fn, err = loadstring(source, moduleKey)
+                    if not fn then
+                        error(tostring(err))
+                    end
+                    return fn()
+                end)
+            end
+        end
+    end
+    return factories
+end
+
+local function loadGDHScripts(folderPrefix: string, scriptScope: string?, skip: { [string]: boolean }?): number
+    local factories = collectMatchingScripts(folderPrefix, skip)
+    local matching: { string } = {}
+    for moduleKey in pairs(factories) do
+        table.insert(matching, moduleKey)
     end
     table.sort(matching)
     for _, moduleKey in matching do
-        local moduleFactory = genv.GDH_MODULES[moduleKey]
+        local moduleFactory = factories[moduleKey]
         task.spawn(function()
             genv.GDH_SCRIPT_SCOPE = if scriptScope ~= nil then scriptScope else "Map"
             local ok, err = pcall(moduleFactory)
@@ -260,20 +342,55 @@ if okMapIds and type(mapIds) == "table" then
 end
 local mapDir = mapFolder and string.match(mapFolder, "^(.*/)[^/]+/$") or nil
 
-local globalOverrides: { [string]: boolean } = {}
-if mapDir and genv.GDH_MODULES then
-    for moduleKey in pairs(genv.GDH_MODULES) do
-        local relative = relativeTo(moduleKey, mapDir)
-        if relative ~= nil
-            and string.sub(relative, -5) == ".luau"
-            and relative ~= "loader.luau"
-            and string.sub(relative, 1, 9) ~= "Features/"
+local function hydratePackageScripts(prefix: string)
+    if not genv.GDH_PACKAGE or typeof(loadstring) ~= "function" then
+        return
+    end
+    genv.GDH_MODULES = genv.GDH_MODULES or {}
+    for moduleKey, source in pairs(genv.GDH_PACKAGE) do
+        if type(source) == "string"
+            and genv.GDH_MODULES[moduleKey] == nil
+            and string.sub(moduleKey, 1, #prefix) == prefix
+            and (string.sub(moduleKey, -5) == ".luau" or string.sub(moduleKey, -4) == ".lua")
         then
-            globalOverrides[relative] = true
+            genv.GDH_MODULES[moduleKey] = function()
+                local fn, err = loadstring(source, moduleKey)
+                if not fn then
+                    error(tostring(err))
+                end
+                return fn()
+            end
         end
     end
 end
 
+hydratePackageScripts("Script/Default - All games/")
+if mapDir then
+    hydratePackageScripts(mapDir)
+elseif mapFolder then
+    hydratePackageScripts(mapFolder)
+end
+
+local globalOverrides: { [string]: boolean } = {}
+if mapDir then
+    local function scanOverrides(tbl: { [string]: any }?)
+        if not tbl then return end
+        for moduleKey in pairs(tbl) do
+            local relative = relativeTo(moduleKey, mapDir)
+            if relative ~= nil
+                and string.sub(relative, -5) == ".luau"
+                and relative ~= "loader.luau"
+                and string.sub(relative, 1, 9) ~= "Features/"
+            then
+                globalOverrides[relative] = true
+            end
+        end
+    end
+    scanOverrides(genv.GDH_MODULES)
+    scanOverrides(genv.GDH_PACKAGE)
+end
+
+setLoadingProgress(0.85, "Loading scripts...", 0.05)
 loadGDHScripts("Script/Default - All games/", "Global", globalOverrides)
 
 if mapFolder then
@@ -281,5 +398,44 @@ if mapFolder then
         warn("[GDH] No scripts found in " .. mapFolder)
     end
 end
+
+if isLoadingCancelled() then return nil end
+
+setLoadingProgress(1, "Ready!", 0.15)
+if isLoadingCancelled() then return nil end
+
+if loading and typeof(loading.Close) == "function" then
+    loading.Close()
+end
+genv.GDH_LOADING = false
+
+local MobileBoot = Import("interface/Mobile/init")
+if typeof(MobileBoot) == "function" then
+    task.spawn(function()
+        local okMobile, errMobile = pcall(MobileBoot)
+        if not okMobile then
+            warn("[GDH] Mobile init: " .. tostring(errMobile))
+        elseif genv.GDH_MOBILE_UI then
+            Conceal.Register(genv.GDH_MOBILE_UI)
+            Conceal.Register(genv.GDH_MOBILE_UI.Parent)
+        end
+    end)
+end
+
+task.defer(function()
+    local okInfo, InfoScreen = pcall(Import, "interface/GD/InfoScreen")
+    if okInfo and InfoScreen and typeof(InfoScreen.ShowOnce) == "function" then
+        InfoScreen.ShowOnce({
+            Name = "GDH_InfoScreen",
+            Title = "Info",
+            ButtonText = "OK",
+            Width = 0.34,
+            Height = 0.40,
+            Dim = 0.41,
+            PanelWidth = 0.42,
+            Body = genv.GDH_INFO_TEXT,
+        })
+    end
+end)
 
 return UI

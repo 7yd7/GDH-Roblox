@@ -10,6 +10,8 @@ local wanted: TextBox? = nil
 local wantedUntil = 0
 local inputConn: RBXScriptConnection? = nil
 local renderConn: RBXScriptConnection? = nil
+local ensureRenderLoop: (() -> ())? = nil
+local stopRenderLoop: (() -> ())? = nil
 
 local function safe(getter: () -> any): any
     local ok, value = pcall(getter)
@@ -96,6 +98,9 @@ end
 local function focusTarget(target: TextBox): ()
     wanted = target
     wantedUntil = os.clock() + 4
+    if ensureRenderLoop ~= nil then
+        ensureRenderLoop()
+    end
     task.defer(function()
         if wanted ~= target then
             return
@@ -126,6 +131,9 @@ local function claim(): ()
     end
     if os.clock() > wantedUntil or target.Parent == nil or target.Visible == false then
         wanted = nil
+        if stopRenderLoop ~= nil then
+            stopRenderLoop()
+        end
         return
     end
     local focused = safe(function()
@@ -136,6 +144,9 @@ local function claim(): ()
     end
     if focused ~= nil and not isFocusTrap(focused) then
         wanted = nil
+        if stopRenderLoop ~= nil then
+            stopRenderLoop()
+        end
         return
     end
     if GuiService.MenuIsOpen or devConsoleOpen() then
@@ -143,6 +154,28 @@ local function claim(): ()
     end
     pcall(function()
         target:CaptureFocus()
+    end)
+end
+
+stopRenderLoop = function()
+    if renderConn ~= nil then
+        renderConn:Disconnect()
+        renderConn = nil
+    end
+end
+
+ensureRenderLoop = function()
+    if renderConn ~= nil then
+        return
+    end
+    renderConn = RunService.RenderStepped:Connect(function()
+        if wanted == nil then
+            if stopRenderLoop ~= nil then
+                stopRenderLoop()
+            end
+            return
+        end
+        claim()
     end)
 end
 
@@ -157,6 +190,9 @@ local function onInput(input: InputObject): ()
         focusTarget(hit)
     elseif wanted ~= nil and not contains(wanted, input.Position) then
         wanted = nil
+        if stopRenderLoop ~= nil then
+            stopRenderLoop()
+        end
     end
 end
 
@@ -214,9 +250,6 @@ end
 
 if inputConn == nil then
     inputConn = UserInputService.InputBegan:Connect(onInput)
-end
-if renderConn == nil then
-    renderConn = RunService.RenderStepped:Connect(claim)
 end
 
 local genv = (typeof(getgenv) == "function" and getgenv())

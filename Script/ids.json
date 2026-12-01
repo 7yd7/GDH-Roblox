@@ -10,5 +10,11 @@
         "name": "Geometry Dash 2.2",
         "path": "Geometry Dash 2.2/loader.luau",
         "version": "1.0.0"
+    },
+    "Dash World": {
+        "id": "80607040330429",
+        "name": "Dash World",
+        "path": "Dash World/loader.luau",
+        "version": "1.0.0"
     }
 }

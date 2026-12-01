@@ -1,5 +1,6 @@
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
 
 local function importPcModule(name: string)
     local genv = (typeof(getgenv) == "function" and getgenv())
@@ -58,6 +59,37 @@ local moduleGenv = (typeof(getgenv) == "function" and getgenv())
 moduleGenv.GDH_DropdownRowApis = _rowApis
 
 local _dropdowns = setmetatable({}, { __mode = "k" })
+local _layers = setmetatable({}, { __mode = "k" })
+local MAX_VISIBLE_ITEMS = 8
+
+local function ensureLayer(box: TextButton): Frame?
+    local host = box:FindFirstAncestorWhichIsA("ScreenGui")
+    if host == nil and typeof(moduleGenv.GDH_PC_SCREEN_GUI) == "Instance" then
+        local candidate = moduleGenv.GDH_PC_SCREEN_GUI
+        if candidate:IsA("ScreenGui") and candidate:IsDescendantOf(game) then
+            host = candidate
+        end
+    end
+    if host == nil then
+        return nil
+    end
+    local layer = _layers[host]
+    if typeof(layer) == "Instance" and layer.Parent == host then
+        return layer :: Frame
+    end
+    layer = Instance.new("Frame")
+    layer.Name = "GDH_DropdownLayer"
+    layer.BackgroundTransparency = 1
+    layer.BorderSizePixel = 0
+    layer.Size = UDim2.fromScale(1, 1)
+    layer.Position = UDim2.fromOffset(0, 0)
+    layer.ZIndex = 10000
+    layer.ClipsDescendants = false
+    layer.Active = false
+    layer.Parent = host
+    _layers[host] = layer
+    return layer
+end
 
 export type DropdownConfig = {
     Label: string?,
@@ -128,12 +160,12 @@ local function Dropdown(config: DropdownConfig): Frame
 	valueText.Name = "Value"
 	valueText.BackgroundTransparency = 1
 	valueText.BorderSizePixel = 0
-	valueText.Position = UDim2.fromOffset(6, 0)
+	valueText.Position = UDim2.new(0, 4, 0, 0)
 	valueText.Size = UDim2.new(1, -22, 1, 0)
 	valueText.FontFace = Theme.GetFontFace()
 	valueText.Text = options[value] or ""
 	valueText.TextColor3 = Theme.Colors.TextPrimary
-	valueText.TextSize = 12
+	valueText.TextSize = 16
 	valueText.TextXAlignment = Enum.TextXAlignment.Left
 	valueText.TextYAlignment = Enum.TextYAlignment.Center
 	valueText.TextTruncate = Enum.TextTruncate.AtEnd
@@ -171,12 +203,21 @@ local function Dropdown(config: DropdownConfig): Frame
 
     local ITEM_GAP = 0
     local padY = Theme.Layout.DroplistPopupPadY
-    local popupH = padY * 2 + #options * ITEM_H
-    local popup = Instance.new("Frame")
+    local scrollable = #options > MAX_VISIBLE_ITEMS
+    local popupH = padY * 2 + math.min(#options, MAX_VISIBLE_ITEMS) * ITEM_H
+    local canvasH = padY * 2 + #options * ITEM_H
+    local popup = Instance.new("ScrollingFrame")
     popup.Name = "ComboPopup"
     popup.BackgroundColor3 = Theme.Colors.DroplistBG
     popup.BackgroundTransparency = 0
     popup.BorderSizePixel = 0
+    popup.CanvasSize = UDim2.new(0, 0, 0, canvasH)
+    popup.AutomaticCanvasSize = Enum.AutomaticSize.None
+    popup.ScrollingEnabled = scrollable
+    popup.ScrollBarThickness = scrollable and 4 or 0
+    popup.ScrollBarImageColor3 = Theme.Colors.DroplistStroke
+    popup.ScrollBarImageTransparency = 0.2
+    popup.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
 
     popup.Position = UDim2.new(0, 0, 1, 0)
     popup.Size = UDim2.new(1, 0, 0, popupH)
@@ -251,7 +292,7 @@ local function Dropdown(config: DropdownConfig): Frame
         itemText.FontFace = Theme.GetFontFace()
         itemText.Text = optionText
         itemText.TextColor3 = Theme.Colors.TextPrimary
-        itemText.TextSize = 12
+        itemText.TextSize = 14
         itemText.TextXAlignment = Enum.TextXAlignment.Left
         itemText.TextYAlignment = Enum.TextYAlignment.Center
         itemText.TextTruncate = Enum.TextTruncate.AtEnd
@@ -313,34 +354,66 @@ local function Dropdown(config: DropdownConfig): Frame
         open = true
         refreshItems()
 
-        local clipTop, clipBottom
-
-        local anc = box.Parent
-        while anc ~= nil do
-            local clips = false
-            if anc:IsA("GuiObject") then
-                clips = anc.ClipsDescendants or anc:IsA("ScrollingFrame")
-            end
-            if clips then
-                local top = anc.AbsolutePosition.Y
-                local bottom = top + anc.AbsoluteSize.Y
-                if clipBottom == nil or bottom < clipBottom then
-                    clipBottom = bottom
-                end
-                if clipTop == nil or top > clipTop then
-                    clipTop = top
-                end
-            end
-            anc = anc.Parent
+        local layer = ensureLayer(box)
+        if layer then
+            popup.Parent = layer
+            popup.ZIndex = 10001
+        else
+            popup.Parent = box
+            popup.ZIndex = 5
         end
+
+        local camera = workspace.CurrentCamera
+        local viewport = camera and camera.ViewportSize or Vector2.new(1920, 1080)
+        local inset = GuiService:GetGuiInset()
+        local screenBottom = math.max(1, viewport.Y - inset.Y)
+        local screenRight = math.max(1, viewport.X)
         local boxTop = box.AbsolutePosition.Y
         local boxBot = boxTop + box.AbsoluteSize.Y
-        local belowFits = clipBottom == nil or (boxBot + 2 + popupH <= clipBottom)
-        local aboveFits = clipTop == nil or (clipTop + 2 <= boxTop - popupH)
-        if not belowFits and aboveFits then
-            popup.Position = UDim2.new(0, 0, 0, -popupH)
+        local popupWidth = box.AbsoluteSize.X
+
+        if layer then
+            local belowFits = boxBot + 2 + popupH <= screenBottom
+            local aboveFits = boxTop - 2 - popupH >= 0
+            local popupY
+            if belowFits then
+                popupY = boxBot + 2
+            elseif aboveFits then
+                popupY = boxTop - 2 - popupH
+            else
+                popupY = math.clamp(boxBot + 2, 0, math.max(0, screenBottom - popupH))
+            end
+            local popupX = math.clamp(box.AbsolutePosition.X, 0, math.max(0, screenRight - popupWidth))
+            popup.Position = UDim2.fromOffset(popupX, popupY)
+            popup.Size = UDim2.fromOffset(popupWidth, popupH)
         else
-            popup.Position = UDim2.new(0, 0, 1, 0)
+            local clipTop, clipBottom = nil, nil
+            local anc = box.Parent
+            while anc ~= nil do
+                local clips = false
+                if anc:IsA("GuiObject") then
+                    clips = anc.ClipsDescendants or anc:IsA("ScrollingFrame")
+                end
+                if clips then
+                    local top = anc.AbsolutePosition.Y
+                    local bottom = top + anc.AbsoluteSize.Y
+                    if clipBottom == nil or bottom < clipBottom then
+                        clipBottom = bottom
+                    end
+                    if clipTop == nil or top > clipTop then
+                        clipTop = top
+                    end
+                end
+                anc = anc.Parent
+            end
+            local belowFits = clipBottom == nil or (boxBot + 2 + popupH <= clipBottom)
+            local aboveFits = clipTop == nil or (clipTop + 2 <= boxTop - popupH)
+            if not belowFits and aboveFits then
+                popup.Position = UDim2.new(0, 0, 0, -popupH)
+            else
+                popup.Position = UDim2.new(0, 0, 1, 0)
+            end
+            popup.Size = UDim2.new(1, 0, 0, popupH)
         end
 
         rowBaseZ = row.ZIndex
@@ -355,7 +428,7 @@ local function Dropdown(config: DropdownConfig): Frame
                 return
             end
             local mouse = UserInputService:GetMouseLocation()
-                - game:GetService("GuiService"):GetGuiInset()
+                - GuiService:GetGuiInset()
             local function hit(px: number, py: number, sx: number, sy: number): boolean
                 return mouse.X >= px and mouse.X <= px + sx
                     and mouse.Y >= py and mouse.Y <= py + sy
@@ -430,6 +503,9 @@ local function Dropdown(config: DropdownConfig): Frame
     row.Destroying:Connect(function()
         closePopup(true)
         _dropdowns[box] = nil
+        pcall(function()
+            popup:Destroy()
+        end)
     end)
     _dropdowns[box] = api
 

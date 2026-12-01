@@ -283,31 +283,46 @@ local function applySpeed(): ()
 end
 
 local speedWatchTimer = 0
-local speedWatchConn = RunService.Heartbeat:Connect(function(dt: number)
-    speedWatchTimer += dt
-    if speedWatchTimer < 0.2 then
-        return
+local speedWatchConn: RBXScriptConnection? = nil
+
+local function stopSpeedWatch(): ()
+    if speedWatchConn ~= nil then
+        speedWatchConn:Disconnect()
+        speedWatchConn = nil
     end
     speedWatchTimer = 0
-    if not speed.enabled then
-        resetGameSpeed()
-        restoreCharacterSpeed()
+end
+
+local function startSpeedWatch(): ()
+    if speedWatchConn ~= nil then
         return
     end
-    if getRuntime() == nil then
-        resetGameSpeed()
-        applyCharacterSpeed()
-        return
-    end
-    restoreCharacterSpeed()
-    if isPlaying() then
-        if ensureWrappers() and math.abs(runtime.timeSpeed - speed.value) > 0.001 then
-            applyGameSpeed()
+    speedWatchConn = RunService.Heartbeat:Connect(function(dt: number)
+        speedWatchTimer += dt
+        if speedWatchTimer < 0.2 then
+            return
         end
-    else
-        resetGameSpeed()
-    end
-end)
+        speedWatchTimer = 0
+        if not speed.enabled then
+            resetGameSpeed()
+            restoreCharacterSpeed()
+            return
+        end
+        if getRuntime() == nil then
+            resetGameSpeed()
+            applyCharacterSpeed()
+            return
+        end
+        restoreCharacterSpeed()
+        if isPlaying() then
+            if ensureWrappers() and math.abs(runtime.timeSpeed - speed.value) > 0.001 then
+                applyGameSpeed()
+            end
+        else
+            resetGameSpeed()
+        end
+    end)
+end
 
 local respawnConn = Players.LocalPlayer.CharacterAdded:Connect(function()
     if speed.enabled then
@@ -315,19 +330,33 @@ local respawnConn = Players.LocalPlayer.CharacterAdded:Connect(function()
     end
 end)
 
-local soundWatchConn = game.DescendantAdded:Connect(function(descendant)
-    if not descendant:IsA("Sound") then
+local soundWatchConn: RBXScriptConnection? = nil
+
+local function stopSoundWatch(): ()
+    if soundWatchConn ~= nil then
+        soundWatchConn:Disconnect()
+        soundWatchConn = nil
+    end
+end
+
+local function startSoundWatch(): ()
+    if soundWatchConn ~= nil then
         return
     end
-    task.defer(function()
-        if typeof(descendant) ~= "Instance" then
+    soundWatchConn = game.DescendantAdded:Connect(function(descendant)
+        if not descendant:IsA("Sound") then
             return
         end
-        if pitch.enabled then
-            applyPitchToSound(descendant :: Sound)
-        end
+        task.defer(function()
+            if typeof(descendant) ~= "Instance" then
+                return
+            end
+            if pitch.enabled then
+                applyPitchToSound(descendant :: Sound)
+            end
+        end)
     end)
-end)
+end
 
 local function sliderLabelOf(sliderRow: Frame?): TextLabel?
     if sliderRow == nil then
@@ -463,6 +492,11 @@ local speedSlider: Frame? = framerateWindow:AddSlider({
     ToggleDefault = false,
     ToggleCallback = function(enabled: boolean)
         speed.enabled = enabled
+        if enabled then
+            startSpeedWatch()
+        else
+            stopSpeedWatch()
+        end
         applySpeed()
     end,
     Callback = function(value: number)
@@ -588,6 +622,11 @@ framerateWindow:AddSlider({
     ToggleDefault = false,
     ToggleCallback = function(enabled: boolean)
         pitch.enabled = enabled
+        if enabled then
+            startSoundWatch()
+        else
+            stopSoundWatch()
+        end
         refreshPitch()
     end,
     Callback = function(value: number)

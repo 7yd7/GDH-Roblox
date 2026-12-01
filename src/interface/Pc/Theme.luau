@@ -106,8 +106,8 @@ Theme.Font = {
     Family    = nil,
     FallbackEnum = Enum.Font.GothamMedium,
 
-    Title     = 15,
-    Body      = 15,
+    Title     = 18,
+    Body      = 17,
     Small     = 13,
     Badge     = 11,
 }

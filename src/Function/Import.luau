@@ -21,6 +21,16 @@ end
 
 local function b64decode(data: string): string
     if not data or data == "" then return "" end
+    local nativeCrypt = genv.crypt or (typeof(crypt) == "table" and crypt)
+    if type(nativeCrypt) == "table" and type(nativeCrypt.base64decode) == "function" then
+        local ok, res = pcall(nativeCrypt.base64decode, data)
+        if ok and typeof(res) == "string" then return res end
+    end
+    local nativeB64 = genv.base64_decode or (typeof(base64_decode) == "function" and base64_decode)
+    if type(nativeB64) == "function" then
+        local ok, res = pcall(nativeB64, data)
+        if ok and typeof(res) == "string" then return res end
+    end
     local out = {}
     local bits = 0
     local value = 0

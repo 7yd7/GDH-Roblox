@@ -1,6 +1,11 @@
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local genv = (typeof(getgenv) == "function" and getgenv())
+    or (typeof(_G) == "table" and _G)
+    or (typeof(shared) == "table" and shared)
+    or {}
+
 local function importPcModule(name: string)
     local genv = (typeof(getgenv) == "function" and getgenv())
         or (typeof(_G) == "table" and _G)
@@ -204,8 +209,19 @@ local function Popup(config: PopupConfig): { Open: () -> (), Close: () -> (), Fr
     local function open()
         if isAnimating then return end
         if not modal.Parent then
-            local hostGui = config.Host
-                or game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            local hostGui: Instance? = config.Host
+            if typeof(hostGui) ~= "Instance" or hostGui.Parent == nil then
+                hostGui = nil
+            end
+            if not hostGui then
+                local pcGui = genv.GDH_PC_SCREEN_GUI
+                if typeof(pcGui) == "Instance" and pcGui.Parent ~= nil then
+                    hostGui = pcGui
+                end
+            end
+            if not hostGui then
+                hostGui = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            end
             if hostGui then
                 modal.Parent = hostGui
             end

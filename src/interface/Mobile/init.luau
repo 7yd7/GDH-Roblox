@@ -187,6 +187,8 @@ return function()
     backdrop.Name = "Backdrop"
     backdrop.Text = ""
     backdrop.AutoButtonColor = false
+    backdrop.Active = true
+    backdrop.Modal = true
     backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
     backdrop.BackgroundTransparency = 1
     backdrop.BorderSizePixel = 0
@@ -206,6 +208,47 @@ return function()
     menu.ZIndex = 2
     menu.Visible = false
     menu.Parent = root
+
+    local menuSink = Instance.new("TextButton")
+    menuSink.Name = "InputSink"
+    menuSink.Text = ""
+    menuSink.AutoButtonColor = false
+    menuSink.Active = true
+    menuSink.Modal = true
+    menuSink.BackgroundTransparency = 1
+    menuSink.BorderSizePixel = 0
+    menuSink.Size = UDim2.fromScale(1, 1)
+    menuSink.ZIndex = 0
+    menuSink.Parent = menu
+
+    local ContextActionService = game:GetService("ContextActionService")
+    local MOBILE_SINK_ACTION = "GDH_MobileInputSink"
+    local mobileSinkBound = false
+    local function syncMobileInputSink()
+        local shouldBind = menu.Visible and screenGui.Enabled
+        if shouldBind and not mobileSinkBound then
+            mobileSinkBound = true
+            pcall(function()
+                ContextActionService:BindActionAtPriority(
+                    MOBILE_SINK_ACTION,
+                    function()
+                        return Enum.ContextActionResult.Sink
+                    end,
+                    false,
+                    Enum.ContextActionPriority.High.Value + 10000,
+                    Enum.UserInputType.MouseButton1,
+                    Enum.UserInputType.Touch
+                )
+            end)
+        elseif not shouldBind and mobileSinkBound then
+            mobileSinkBound = false
+            pcall(function()
+                ContextActionService:UnbindAction(MOBILE_SINK_ACTION)
+            end)
+        end
+    end
+    table.insert(connections, menu:GetPropertyChangedSignal("Visible"):Connect(syncMobileInputSink))
+    table.insert(connections, screenGui:GetPropertyChangedSignal("Enabled"):Connect(syncMobileInputSink))
 
     local fit = Instance.new("UIScale")
     fit.Name = "Fit"
@@ -1180,6 +1223,12 @@ return function()
                 viewportConn:Disconnect()
             end)
             viewportConn = nil
+        end
+        if mobileSinkBound then
+            mobileSinkBound = false
+            pcall(function()
+                ContextActionService:UnbindAction(MOBILE_SINK_ACTION)
+            end)
         end
         if overlay ~= nil then
             overlay.Destroy()

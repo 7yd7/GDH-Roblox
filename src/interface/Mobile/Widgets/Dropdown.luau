@@ -16,14 +16,14 @@ local function importMobileModule(name: string)
     return require(parent[name])
 end
 
-local UserInputService = game:GetService("UserInputService")
-
 local genv = (typeof(getgenv) == "function" and getgenv())
     or (typeof(_G) == "table" and _G)
     or {}
 
 local Theme = nil
 local FitText = nil
+local Animate = nil
+local PressFlow = nil
 
 local function init()
     if not Theme then
@@ -32,9 +32,13 @@ local function init()
     if not FitText then
         FitText = importMobileModule("FitText")
     end
+    if not Animate then
+        Animate = importMobileModule("Animate")
+    end
+    if not PressFlow then
+        PressFlow = importMobileModule("PressFlow")
+    end
 end
-
-local activeClose: any? = nil
 
 export type DropdownConfig = {
     Parent: Instance,
@@ -49,6 +53,8 @@ local function DropdownCell(config: DropdownConfig): Frame
 
     local layout = Theme.Layout
     local colors = Theme.Colors
+    local assets = Theme.GetAssets()
+    local arrowAsset = assets.Arrow or ""
 
     local options: { string } = {}
     if typeof(config.Options) == "table" then
@@ -88,259 +94,135 @@ local function DropdownCell(config: DropdownConfig): Frame
     row.Size = UDim2.new(1, 0, 0, layout.RowH)
     row.Parent = config.Parent
 
-    local box = Instance.new("TextButton")
-    box.Name = "ValueBox"
-    box.Text = ""
-    box.AutoButtonColor = false
-    box.BackgroundColor3 = colors.SwitchTrackOff
-    box.BorderSizePixel = 0
-    box.AnchorPoint = Vector2.new(0, 0.5)
-    box.Position = UDim2.new(0, 0, 0.5, 0)
-    box.Size = UDim2.new(1, 0, 0, layout.BoxH)
-    box.Parent = row
-
-    local boxCorner = Instance.new("UICorner")
-    boxCorner.CornerRadius = UDim.new(0, layout.BoxCorner)
-    boxCorner.Parent = box
-
     local valueText = Instance.new("TextLabel")
     valueText.Name = "Value"
     valueText.BackgroundTransparency = 1
     valueText.BorderSizePixel = 0
-    valueText.Position = UDim2.fromOffset(14, 0)
-    valueText.Size = UDim2.new(1, -52, 1, 0)
+    valueText.AnchorPoint = Vector2.new(0.5, 0.5)
+    valueText.Position = UDim2.fromScale(0.5, 0.5)
+    valueText.Size = UDim2.new(0.46, 0, 1, 0)
     valueText.FontFace = Theme.GetFace()
     valueText.TextSize = layout.LabelSize
     valueText.TextColor3 = colors.TextPrimary
     valueText.TextTruncate = Enum.TextTruncate.AtEnd
-    valueText.TextXAlignment = Enum.TextXAlignment.Left
-    valueText.Parent = box
+    valueText.TextXAlignment = Enum.TextXAlignment.Center
+    valueText.TextYAlignment = Enum.TextYAlignment.Center
+    valueText.Parent = row
     FitText.fit(valueText, {
         Base = layout.LabelSize,
         Min = layout.LabelMinSize,
     })
 
-    local arrow = Instance.new("TextLabel")
-    arrow.Name = "Arrow"
-    arrow.BackgroundTransparency = 1
-    arrow.BorderSizePixel = 0
-    arrow.AnchorPoint = Vector2.new(1, 0.5)
-    arrow.Position = UDim2.new(1, -10, 0.5, 0)
-    arrow.Size = UDim2.fromOffset(28, layout.BoxH)
-    arrow.FontFace = Theme.GetFace()
-    arrow.Text = "▾"
-    arrow.TextColor3 = colors.TextPrimary
-    arrow.TextSize = 24
-    arrow.Parent = box
-
-    local popup: Frame? = nil
-    local outsideConn: RBXScriptConnection? = nil
-    local menuConn: RBXScriptConnection? = nil
-
-    local function closePopup()
-        if outsideConn ~= nil then
-            pcall(function()
-                outsideConn:Disconnect()
-            end)
-            outsideConn = nil
-        end
-        local current = popup
-        popup = nil
-        if activeClose == closePopup then
-            activeClose = nil
-        end
-        if current ~= nil then
-            pcall(function()
-                current:Destroy()
-            end)
-        end
-    end
-
     local function setValue(i: number, fire: boolean)
-        value = math.clamp(i, 1, math.max(1, #options))
+        if #options == 0 then
+            valueText.Text = ""
+            return
+        end
+        value = math.clamp(i, 1, #options)
         valueText.Text = options[value] or ""
         if fire and typeof(pcApi) == "table" and typeof(pcApi.SetValue) == "function" then
             pcall(pcApi.SetValue, value)
         end
     end
 
-    local function hitRect(px: number, py: number, sx: number, sy: number, pos: Vector3): boolean
-        return pos.X >= px and pos.X <= px + sx
-            and pos.Y >= py and pos.Y <= py + sy
-    end
+    local function makeArrow(name: string, xScale: number, rotation: number, onActivate: () -> ()): ImageButton
+        local btn = Instance.new("ImageButton")
+        btn.Name = name
+        btn.BackgroundTransparency = 1
+        btn.BorderSizePixel = 0
+        btn.AutoButtonColor = false
+        btn.AnchorPoint = Vector2.new(0.5, 0.5)
+        btn.Position = UDim2.new(xScale, 0, 0.5, 0)
+        btn.Size = UDim2.fromOffset(44, 44)
+        btn.Image = arrowAsset
+        btn.ScaleType = Enum.ScaleType.Fit
+        btn.Rotation = rotation
+        btn.Parent = row
 
-    local function openPopup()
-        if popup ~= nil then
-            return
-        end
-        if typeof(activeClose) == "function" then
-            pcall(activeClose :: any)
-        end
-        local menu = config.Overlay
-        if typeof(menu) ~= "Instance" then
-            return
-        end
-        local menuFrame = menu :: Frame
-        local scale = 1
-        local fit = config.Fit
-        if typeof(fit) == "Instance" then
-            local ok, s = pcall(function()
-                return (fit :: any).Scale
-            end)
-            if ok and typeof(s) == "number" and s > 0 then
-                scale = s
-            end
-        end
+        local feedback = Animate.HoldFeedback(btn, btn, {
+            Grow = 1.15,
+            GrowTime = 0.15,
+            ReleaseTime = 0.6,
+            ReleaseStyle = Enum.EasingStyle.Elastic,
+        })
 
-        local boxAbs = box.AbsolutePosition
-        local menuAbs = menuFrame.AbsolutePosition
-        local localX = (boxAbs.X - menuAbs.X) / scale
-        local localY = (boxAbs.Y - menuAbs.Y) / scale
-        local boxW = box.AbsoluteSize.X / scale
-        local boxH = box.AbsoluteSize.Y / scale
+        local target = {
+            Node = btn,
+            Activate = onActivate,
+            PressIn = feedback.Press,
+            PressOut = feedback.Reverse,
+            Release = feedback.Release,
+        }
+        PressFlow.Register(target)
 
-        local itemH = layout.DropItemH
-        local padY = 6
-        local fullH = padY * 2 + #options * itemH
-        local popupH = math.min(fullH, layout.DropMaxH)
-        local menuH = menuFrame.AbsoluteSize.Y / scale
-
-        local newY = localY + boxH + 4
-        if newY + popupH > menuH then
-            newY = localY - popupH - 4
-        end
-        if newY < 0 then
-            newY = 0
-        end
-
-        local frame = Instance.new("Frame")
-        frame.Name = "DropPopup"
-        frame.BackgroundColor3 = colors.SidebarBG
-        frame.BorderSizePixel = 0
-        frame.Position = UDim2.fromOffset(localX, newY)
-        frame.Size = UDim2.fromOffset(boxW, popupH)
-        frame.ZIndex = 50
-        frame.Parent = menuFrame
-
-        local frameCorner = Instance.new("UICorner")
-        frameCorner.CornerRadius = UDim.new(0, layout.BoxCorner)
-        frameCorner.Parent = frame
-
-        local frameStroke = Instance.new("UIStroke")
-        frameStroke.Color = colors.MenuStroke
-        frameStroke.Thickness = 2
-        frameStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        frameStroke.Parent = frame
-
-        local scroll = Instance.new("ScrollingFrame")
-        scroll.Name = "Items"
-        scroll.BackgroundTransparency = 1
-        scroll.BorderSizePixel = 0
-        scroll.Size = UDim2.new(1, 0, 1, 0)
-        scroll.ScrollBarThickness = 0
-        scroll.ScrollingDirection = Enum.ScrollingDirection.Y
-        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        scroll.CanvasSize = UDim2.fromScale(0, 0)
-        scroll.ElasticBehavior = Enum.ElasticBehavior.Always
-        scroll.ZIndex = 51
-        scroll.Parent = frame
-
-        local scrollLayout = Instance.new("UIListLayout")
-        scrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
-        scrollLayout.Parent = scroll
-
-        local index = 0
-        for _, optionText in options do
-            index += 1
-            local selected = index == value
-            local item = Instance.new("TextButton")
-            item.Name = "Item" .. index
-            item.Text = ""
-            item.AutoButtonColor = false
-            item.BorderSizePixel = 0
-            item.Size = UDim2.new(1, 0, 0, itemH)
-            item.LayoutOrder = index
-            item.ZIndex = 52
-            item.BackgroundColor3 = colors.TabActive
-            item.BackgroundTransparency = if selected then 0.25 else 1
-            item.Parent = scroll
-
-            local itemText = Instance.new("TextLabel")
-            itemText.Name = "Text"
-            itemText.BackgroundTransparency = 1
-            itemText.BorderSizePixel = 0
-            itemText.Position = UDim2.fromOffset(14, 0)
-            itemText.Size = UDim2.new(1, -24, 1, 0)
-            itemText.FontFace = Theme.GetFace()
-            itemText.Text = optionText
-            itemText.TextColor3 = if selected then colors.TabActiveText else colors.TextPrimary
-            itemText.TextSize = layout.LabelSize
-            itemText.TextTruncate = Enum.TextTruncate.AtEnd
-            itemText.TextXAlignment = Enum.TextXAlignment.Left
-            itemText.ZIndex = 53
-            itemText.Parent = item
-            FitText.fit(itemText, {
-                Base = layout.LabelSize,
-                Min = layout.LabelMinSize,
-            })
-
-            local itemIndex = index
-            item.Activated:Connect(function()
-                setValue(itemIndex, true)
-                closePopup()
-            end)
-        end
-
-        popup = frame
-        activeClose = closePopup
-
-        outsideConn = UserInputService.InputBegan:Connect(function(input: InputObject)
-            if input.UserInputType ~= Enum.UserInputType.MouseButton1
-                and input.UserInputType ~= Enum.UserInputType.Touch
+        btn.InputBegan:Connect(function(input: InputObject)
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch
             then
-                return
-            end
-            local current = popup
-            if current == nil then
-                return
-            end
-            local overBox = hitRect(
-                box.AbsolutePosition.X, box.AbsolutePosition.Y,
-                box.AbsoluteSize.X, box.AbsoluteSize.Y, input.Position)
-            local overList = hitRect(
-                current.AbsolutePosition.X, current.AbsolutePosition.Y,
-                current.AbsoluteSize.X, current.AbsoluteSize.Y, input.Position)
-            if not overBox and not overList then
-                closePopup()
+                PressFlow.Begin(target, input)
             end
         end)
+
+        btn.Activated:Connect(onActivate)
+
+        return btn
     end
 
-    box.Activated:Connect(function()
-        if popup ~= nil then
-            closePopup()
-        else
-            openPopup()
+    makeArrow("LeftArrow", 0.22, 0, function()
+        if #options <= 1 then
+            return
         end
+        local nextIndex = if value <= 1 then #options else value - 1
+        setValue(nextIndex, true)
     end)
 
-    local menu = config.Overlay
-    if typeof(menu) == "Instance" then
-        menuConn = (menu :: Instance):GetPropertyChangedSignal("Visible"):Connect(function()
-            if (menu :: Instance).Visible == false then
-                closePopup()
+    makeArrow("RightArrow", 0.78, 180, function()
+        if #options <= 1 then
+            return
+        end
+        local nextIndex = if value >= #options then 1 else value + 1
+        setValue(nextIndex, true)
+    end)
+
+    local attrConn: RBXScriptConnection? = nil
+    local visConn: RBXScriptConnection? = nil
+    local function syncVisible()
+        if typeof(config.Row) ~= "Instance" then
+            return
+        end
+        local pcRow = config.Row :: GuiObject
+        local isVisible = pcRow.Visible
+        row.Visible = isVisible
+        if typeof(config.Parent) == "Instance" and config.Parent:IsA("GuiObject") then
+            (config.Parent :: GuiObject).Visible = isVisible
+        end
+    end
+
+    if typeof(config.Row) == "Instance" then
+        local pcRow = config.Row :: GuiObject
+        attrConn = pcRow:GetAttributeChangedSignal("Value"):Connect(function()
+            local attr = pcRow:GetAttribute("Value")
+            if typeof(attr) == "number" and attr ~= value then
+                setValue(attr, false)
             end
         end)
+        visConn = pcRow:GetPropertyChangedSignal("Visible"):Connect(syncVisible)
+        syncVisible()
     end
 
     row.Destroying:Connect(function()
-        if menuConn ~= nil then
+        if attrConn ~= nil then
             pcall(function()
-                menuConn:Disconnect()
+                attrConn:Disconnect()
             end)
-            menuConn = nil
+            attrConn = nil
         end
-        closePopup()
+        if visConn ~= nil then
+            pcall(function()
+                visConn:Disconnect()
+            end)
+            visConn = nil
+        end
     end)
 
     valueText.Text = options[value] or ""
