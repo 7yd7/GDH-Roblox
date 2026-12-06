@@ -120,8 +120,12 @@ function GDH_UI.CreateLib(config: LibConfig?)
     local screenGui = Instance.new("ScreenGui")
     screenGui.Name = config.Title or "GDH"
     screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.IgnoreGuiInset = true
+    pcall(function()
+        (screenGui :: any).ScreenInsets = Enum.ScreenInsets.None
+    end)
     screenGui.ResetOnSpawn = false
-    screenGui.DisplayOrder = 999
+    screenGui.DisplayOrder = 2147483646
     screenGui.Enabled = false
     screenGui:SetAttribute("GDHUI", true)
 
@@ -273,8 +277,9 @@ function GDH_UI.CreateLib(config: LibConfig?)
     local noticeGui = Instance.new("ScreenGui")
     noticeGui.Name = "GDH Notices"
     noticeGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    noticeGui.IgnoreGuiInset = true
     noticeGui.ResetOnSpawn = false
-    noticeGui.DisplayOrder = 1000
+    noticeGui.DisplayOrder = 2147483647
     noticeGui.Parent = parent
 
     local noticeHost = Instance.new("Frame")
@@ -639,6 +644,9 @@ function GDH_UI:Toggle()
                 win:SetVisible(false)
             else
                 win:SetVisible(true)
+                if win._autoHeight and type(win._updateAutoHeight) == "function" then
+                    win:_updateAutoHeight()
+                end
             end
         end
     else
@@ -1281,9 +1289,8 @@ function GDH_UI:CreateWindow(config: CreateWindowConfig)
 
                     local okMouse, anchor = pcall(function()
                         local UIS = game:GetService("UserInputService")
-                        local inset = game:GetService("GuiService"):GetGuiInset()
                         local loc = UIS:GetMouseLocation()
-                        return Vector2.new(loc.X - inset.X, loc.Y - inset.Y)
+                        return Vector2.new(loc.X, loc.Y)
                     end)
                     if not okMouse or typeof(anchor) ~= "Vector2" then
 

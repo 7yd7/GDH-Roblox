@@ -164,7 +164,7 @@ function CopyHack.Setup(window)
                 return { ok = true, body = {} }
             end)
 
-            local function scanFunction(target, depth, seen)
+            local function scanFunction(target, depth, seen, levelId)
                 if type(target) ~= "function" or seen[target] or depth <= 0
                     or type(debug) ~= "table" or type(debug.getinfo) ~= "function"
                     or type(debug.getupvalue) ~= "function" then
@@ -174,11 +174,12 @@ function CopyHack.Setup(window)
                 for index = 1, debug.getinfo(target, "u").nups do
                     local value = debug.getupvalue(target, index)
                     if type(value) == "table" and type(rawget(value, "id")) == "number"
-                        and type(rawget(value, "data")) == "string" then
+                        and type(rawget(value, "data")) == "string"
+                        and (levelId == nil or rawget(value, "id") == levelId) then
                         return value
                     end
                     if type(value) == "function" then
-                        local found = scanFunction(value, depth - 1, seen)
+                        local found = scanFunction(value, depth - 1, seen, levelId)
                         if found ~= nil then
                             return found
                         end
@@ -220,18 +221,35 @@ function CopyHack.Setup(window)
             end
 
             local function findLevelData(levelId)
+                local targetId = tonumber(levelId)
+                if targetId ~= nil then
+                    for _, candidate in ipairs(findLevelFunctions()) do
+                        local found = scanFunction(candidate, 4, {}, targetId)
+                        if found ~= nil then
+                            return found
+                        end
+                    end
+                    local byId = findSourceById(targetId)
+                    if byId ~= nil then
+                        return byId
+                    end
+                end
                 for _, candidate in ipairs(findLevelFunctions()) do
-                    local found = scanFunction(candidate, 4, {})
+                    local found = scanFunction(candidate, 4, {}, nil)
                     if found ~= nil then
                         return found
                     end
                 end
-                return findSourceById(levelId)
+                return nil
             end
 
             local function cloneLevel(source)
                 local result = table.clone(source)
-                result.id = -(math.floor(os.time() * 1000) % 1000000000)
+                local newId = -(math.floor(os.time() * 1000) % 1000000000)
+                while levels[newId] ~= nil do
+                    newId -= 1
+                end
+                result.id = newId
                 result.serverId = nil
                 result.uploadedLevelId = nil
                 result.isCopyable = 1

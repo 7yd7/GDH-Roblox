@@ -152,12 +152,18 @@ local function Button(config: ButtonConfig): TextButton
                 0, math.floor(baseRadius * (1 - eased * 0.8) + 0.5))
             shadowCorner.CornerRadius = corner.CornerRadius
             shadow.BackgroundTransparency = 1 - 0.14 * (1 - eased)
-            bg.BackgroundColor3 = Theme.Colors.ButtonBG
-                :Lerp(Theme.Colors.ButtonBGHover, th)
-                :Lerp(Theme.Colors.ButtonBGActive, eased)
-            title.TextColor3 = Theme.Colors.ButtonText
-                :Lerp(Theme.Colors.ButtonTextHover, th)
-                :Lerp(Theme.Colors.ButtonTextActive, eased)
+            if btn.Active == false or btn:GetAttribute("GDHDisabled") == true then
+                bg.BackgroundColor3 = Color3.fromRGB(116, 105, 157)
+                title.TextColor3 = Color3.fromRGB(54, 49, 91)
+                shadow.BackgroundTransparency = 1
+            else
+                bg.BackgroundColor3 = Theme.Colors.ButtonBG
+                    :Lerp(Theme.Colors.ButtonBGHover, th)
+                    :Lerp(Theme.Colors.ButtonBGActive, eased)
+                title.TextColor3 = Theme.Colors.ButtonText
+                    :Lerp(Theme.Colors.ButtonTextHover, th)
+                    :Lerp(Theme.Colors.ButtonTextActive, eased)
+            end
 
             if conn ~= nil and settled and tHeld == targetHeld then
                 loopConn = nil
@@ -168,6 +174,7 @@ local function Button(config: ButtonConfig): TextButton
     end
 
     btn.MouseButton1Down:Connect(function()
+        if btn.Active == false or btn:GetAttribute("GDHDisabled") == true then return end
         targetTh = 1
         targetHeld = 1
         ensureLoop()
@@ -177,6 +184,7 @@ local function Button(config: ButtonConfig): TextButton
         ensureLoop()
     end)
     btn.MouseEnter:Connect(function()
+        if btn.Active == false or btn:GetAttribute("GDHDisabled") == true then return end
         targetTh = 1
         ensureLoop()
     end)
@@ -188,6 +196,7 @@ local function Button(config: ButtonConfig): TextButton
 
     if config.Callback then
         btn.Activated:Connect(function()
+            if btn.Active == false or btn:GetAttribute("GDHDisabled") == true then return end
             config.Callback()
         end)
     end

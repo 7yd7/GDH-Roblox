@@ -70,9 +70,8 @@ local CURSOR_OFFSET = Vector2.new(14, 10)
 local SCREEN_MARGIN = 8
 
 local function getGuiMousePosition(): Vector2
-    local inset = GuiService:GetGuiInset()
     local loc = UserInputService:GetMouseLocation()
-    return Vector2.new(loc.X - inset.X, loc.Y - inset.Y)
+    return Vector2.new(loc.X, loc.Y)
 end
 
 local function isMouseInsideTargets(targets: TooltipTarget?, mousePos: Vector2): boolean

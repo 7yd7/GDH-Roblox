@@ -353,9 +353,8 @@ function Window:_setupDrag()
         if input.UserInputType == Enum.UserInputType.Touch then
             return input.Position
         end
-        local inset = GuiService:GetGuiInset()
         local loc = UIS:GetMouseLocation()
-        return Vector2.new(loc.X - inset.X, loc.Y - inset.Y)
+        return Vector2.new(loc.X, loc.Y)
     end
 
     local function isTopmostUnderPointer(pt: Vector2): boolean
@@ -449,8 +448,8 @@ function Window:_setupDrag()
     table.insert(self._connections, conn1)
     end
 
-    local connBody = self._down.InputBegan:Connect(function(input)
-        if self._resizeHeld then
+    local function handleBodyBegin(input)
+        if self._resizeHeld or dragging then
             return
         end
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 and
@@ -489,7 +488,19 @@ function Window:_setupDrag()
         end
         beginDrag(input)
         raiseAboveAll()
-    end)
+    end
+
+    local connBody = self._down.InputBegan:Connect(handleBodyBegin)
+
+    local connBackground = nil
+    if self._background then
+        connBackground = self._background.InputBegan:Connect(handleBodyBegin)
+    end
+
+    local connList = nil
+    if self._list then
+        connList = self._list.InputBegan:Connect(handleBodyBegin)
+    end
 
     local conn2 = game:GetService("UserInputService").InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or
@@ -517,6 +528,12 @@ function Window:_setupDrag()
 
     table.insert(self._connections, conn1)
     table.insert(self._connections, connBody)
+    if connBackground then
+        table.insert(self._connections, connBackground)
+    end
+    if connList then
+        table.insert(self._connections, connList)
+    end
     table.insert(self._connections, conn2)
     table.insert(self._connections, conn3)
 end
@@ -727,8 +744,7 @@ function Window:_setupSmoothScroll(scroll: ScrollingFrame)
 
     local function mousePos(): (number, number)
         local loc = UIS:GetMouseLocation()
-        local inset = GuiService:GetGuiInset()
-        return loc.X - inset.X, loc.Y - inset.Y
+        return loc.X, loc.Y
     end
 
     local function mouseInScroll(): boolean
@@ -957,8 +973,11 @@ function Window:_setupOutsideClose()
             return
         end
         local ok, under = pcall(function()
-            local inset = GuiService:GetGuiInset()
             local pt = UIS:GetMouseLocation()
+            if hostGui:IsA("ScreenGui") and hostGui.IgnoreGuiInset then
+                return hostGui:GetGuiObjectsAtPosition(pt.X, pt.Y)
+            end
+            local inset = GuiService:GetGuiInset()
             return hostGui:GetGuiObjectsAtPosition(pt.X - inset.X, pt.Y - inset.Y)
         end)
         if not ok or typeof(under) ~= "table" then
@@ -1210,8 +1229,7 @@ function Window:_updateAutoHeight(): boolean?
     end
     local camera = workspace.CurrentCamera
     if camera ~= nil then
-        local inset = game:GetService("GuiService"):GetGuiInset()
-        local maxHeight = camera.ViewportSize.Y - inset.Y - 10
+        local maxHeight = camera.ViewportSize.Y - 10
         if desired > maxHeight then
             desired = math.floor(maxHeight)
         end

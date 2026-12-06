@@ -86,7 +86,8 @@ local function TextInput(config: TextInputConfig): Frame
     field.TextColor3 = Theme.Colors.TextPrimary
     field.PlaceholderText = config.Hint or ""
     field.PlaceholderColor3 = Theme.Colors.TextDisabled
-    field.TextSize = 14
+    field.TextSize = 16
+    field.ClipsDescendants = true
     field.TextXAlignment = Enum.TextXAlignment.Left
     field.TextYAlignment = Enum.TextYAlignment.Center
     field.ClearTextOnFocus = false

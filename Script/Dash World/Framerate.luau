@@ -62,10 +62,9 @@ if type(U) ~= "table" then
     end
 end
 
-local baseSpeed: number? = nil
-local speedHookHandle: (() -> ())? = nil
-local hookedLevel: any = nil
 local watchedLevel: any = nil
+local runStepUnhook: (() -> ())? = nil
+local baseAudioSpeeds: { [Sound]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 local function getLevel(): any?
     if type(U) ~= "table" or type(U.GetLevel) ~= "function" then
@@ -78,105 +77,74 @@ local function getLevel(): any?
     return nil
 end
 
-local function nativeSpeed(level: any): number?
-    local ok, value = pcall(function()
-        return level:getGameplaySpeed()
-    end)
-    if ok and type(value) == "number" and value > 0 then
-        return value
+local function applyAudioSpeedToSound(sound: Sound, active: boolean, mult: number)
+    if active then
+        if baseAudioSpeeds[sound] == nil then
+            baseAudioSpeeds[sound] = sound.PlaybackSpeed
+        end
+        local base = baseAudioSpeeds[sound] or 1
+        sound.PlaybackSpeed = math.max(0, base * mult)
+    elseif baseAudioSpeeds[sound] ~= nil then
+        sound.PlaybackSpeed = baseAudioSpeeds[sound]
+        baseAudioSpeeds[sound] = nil
     end
-    local raw = tonumber(level.levelSpeed)
-    if raw ~= nil and raw > 0 then
-        return raw
-    end
-    return nil
 end
 
-local function updatePlayersVelocity(level: any)
-    if type(level.Players) ~= "table" then
-        return
-    end
-    for _, player in ipairs(level.Players) do
-        if type(player) == "table" then
-            pcall(function()
-                player:UpdateVelocityX()
-            end)
+local function refreshAudioSpeed()
+    local active = speed.enabled and speedAudio.enabled
+    local mult = math.max(0, tonumber(speed.value) or 1)
+    for _, descendant in game:GetDescendants() do
+        if descendant:IsA("Sound") then
+            applyAudioSpeedToSound(descendant, active, mult)
         end
     end
 end
 
-local function detachSpeedHook()
-    if speedHookHandle ~= nil then
-        pcall(speedHookHandle)
-        speedHookHandle = nil
-    end
-    hookedLevel = nil
-end
-
-local function attachSpeedHook(level: any)
-    if type(U) ~= "table" or type(U.Hook) ~= "function" then
+local function ensureRunStepHook()
+    if runStepUnhook ~= nil or type(U) ~= "table" or type(U.HookLevel) ~= "function" then
         return
     end
-    if speedHookHandle ~= nil and hookedLevel == level then
-        return
-    end
-    if speedHookHandle ~= nil then
-        pcall(speedHookHandle)
-        speedHookHandle = nil
-    end
-    local handle = U.Hook(level, "setGameplaySpeed", "dw_fr_speed", function(nextHook, self, ...)
-        local results = table.pack(nextHook(self, ...))
-        if speed.enabled and type(self) == "table" then
-            local native = baseSpeed or nativeSpeed(self)
-            if native ~= nil then
-                baseSpeed = native
-                pcall(function()
-                    self.levelSpeed = native * math.max(0.001, tonumber(speed.value) or 1)
-                end)
-                updatePlayersVelocity(self)
-            end
+    local okHook, unhook = pcall(U.HookLevel, "runStep", "dw_framerate_speedhack", function(nextHook, self, dt, ...)
+        if not speed.enabled or type(dt) ~= "number" then
+            return nextHook(self, dt, ...)
         end
-        return table.unpack(results, 1, results.n)
+        local mult = math.max(0, tonumber(speed.value) or 1)
+        if mult == 1 then
+            return nextHook(self, dt, ...)
+        end
+        local scaled = dt * mult
+        if scaled <= 0 then
+            return
+        end
+        local chunk = 0.05
+        while scaled > chunk do
+            nextHook(self, chunk, ...)
+            scaled -= chunk
+        end
+        if scaled > 0 then
+            return nextHook(self, scaled, ...)
+        end
+        return nil
     end)
-    if type(handle) == "function" then
-        speedHookHandle = handle
-        hookedLevel = level
+    if okHook and type(unhook) == "function" then
+        runStepUnhook = unhook
     end
 end
 
-local function resetGameSpeed(): ()
-    local level = getLevel()
-    if type(level) == "table" and baseSpeed ~= nil then
-        pcall(function()
-            level.levelSpeed = baseSpeed
-        end)
-        updatePlayersVelocity(level)
+local function detachRunStepHook()
+    if runStepUnhook ~= nil then
+        pcall(runStepUnhook)
+        runStepUnhook = nil
     end
-    baseSpeed = nil
-    detachSpeedHook()
 end
 
 local function applyGameSpeed(): ()
-    if not speed.enabled then
-        resetGameSpeed()
-        return
+    if speed.enabled then
+        ensureRunStepHook()
+    else
+        detachRunStepHook()
     end
-    local level = getLevel()
-    if type(level) ~= "table" then
-        return
-    end
-    if baseSpeed == nil then
-        baseSpeed = nativeSpeed(level)
-    end
-    if baseSpeed == nil then
-        return
-    end
-    local multiplier = math.max(0.001, tonumber(speed.value) or 1)
-    pcall(function()
-        level.levelSpeed = baseSpeed * multiplier
-    end)
-    updatePlayersVelocity(level)
-    attachSpeedHook(level)
+    refreshAudioSpeed()
 end
 
 local function isTypingForShortcuts(): boolean
@@ -196,7 +164,7 @@ local framerateWindow = UI:CreateWindow({
     AutoHeight = true,
     Searchable = false,
     Keybindable = false,
-    Size = UDim2.fromOffset(S(202), S(305)),
+    Size = UDim2.fromOffset(S(202), S(24)),
 })
 
 local fps = { value = 240, enabled = false, baseline = nil }
@@ -275,14 +243,6 @@ local function refreshPitch()
 end
 
 local function applySpeed(): ()
-    if not speed.enabled then
-        resetGameSpeed()
-        return
-    end
-    if getLevel() == nil then
-        resetGameSpeed()
-        return
-    end
     applyGameSpeed()
 end
 
@@ -308,18 +268,13 @@ local function startSpeedWatch(): ()
         end
         speedWatchTimer = 0
         if not speed.enabled then
-            resetGameSpeed()
+            detachRunStepHook()
             return
         end
-        local level = getLevel()
-        if type(level) ~= "table" then
-            return
+        ensureRunStepHook()
+        if speedAudio.enabled then
+            refreshAudioSpeed()
         end
-        if watchedLevel ~= level then
-            resetGameSpeed()
-            watchedLevel = level
-        end
-        applyGameSpeed()
     end)
 end
 
@@ -670,6 +625,10 @@ if fps.baseline == nil then
     fps.baseline = getFpsCap()
 end
 task.defer(function()
+    local win = (framerateWindow :: any)._window
+    if win ~= nil and type(win._updateAutoHeight) == "function" then
+        win:_updateAutoHeight()
+    end
     if fps.enabled then
         setFpsCap(fps.value)
     end

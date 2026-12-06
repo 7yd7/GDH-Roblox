@@ -266,11 +266,32 @@ settingsWindow:AddSlider({
     end,
 })
 
+local centerSeq = 0
 settingsWindow:AddToggle({
     Name = "Horizontal Center",
     Default = false,
     Callback = function(state)
-        UI:SetHorizontalCenter(state)
+        centerSeq += 1
+        local seq = centerSeq
+        if UI._targetProgress == 1 and UI._screenGui ~= nil and UI._screenGui.Enabled then
+            UI:Toggle()
+            task.spawn(function()
+                local waitTime = (Theme.Animation.UIToggleDuration or 0.12) + 0.02
+                task.wait(waitTime)
+                while UI._isAnimating and centerSeq == seq do
+                    task.wait()
+                end
+                if centerSeq ~= seq then
+                    return
+                end
+                UI:SetHorizontalCenter(state)
+                if UI._targetProgress == 0 then
+                    UI:Toggle()
+                end
+            end)
+        else
+            UI:SetHorizontalCenter(state)
+        end
     end,
 })
 
@@ -284,9 +305,7 @@ settingsWindow:AddToggle({
 settingsWindow:AddButton({
     Text = "Show Cheat Hack List",
     Callback = function()
-        if type(genv.GDH_Restart) == "function" then
-            genv.GDH_Restart()
-        end
+        UI:Notify("Soon", 3)
     end,
 })
 
@@ -324,5 +343,6 @@ settingsWindow:AddButton({
 settingsWindow:AddButton({
     Text = "Theme Editor",
     Callback = function()
+        UI:Notify("Soon", 3)
     end,
 })

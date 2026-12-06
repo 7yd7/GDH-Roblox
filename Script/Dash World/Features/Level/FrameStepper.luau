@@ -144,12 +144,6 @@ function FrameStepper.Setup(window)
                 separator.LayoutOrder = -1
             end
         end)
-        local scale = type(ui) == "table" and type(ui.Theme) == "table" and ui.Theme.ScreenScale or 1
-        pcall(function()
-            popup.Root.Size = UDim2.fromOffset(
-                math.floor(240 * scale + 0.5),
-                math.floor(310 * scale + 0.5))
-        end)
         pcall(function()
             popup:FitContentWidth()
         end)

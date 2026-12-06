@@ -106,7 +106,7 @@ if ModalListWidget == nil then
     warn("[GDH] Replay Engine: interface/Pc/Widgets/ModalList unavailable")
 end
 
-local TPS_DEFAULT = 120
+local TPS_DEFAULT = 240
 local bufferTps: number = TPS_DEFAULT
 
 local engine = {
@@ -195,6 +195,7 @@ local RADIO_FOR_MODE: { [string]: string } = {
     continue_mode = "Continue",
 }
 local modeRadioFrames: { [string]: Instance } = {}
+local recordConfirmPending = false
 
 local function getLevel(): any?
     if type(U) ~= "table" or type(U.GetLevel) ~= "function" then
@@ -1226,6 +1227,9 @@ local function capturePlaybackStates(): boolean
         fxX = nil,
         fxY = nil,
     }
+    if isRuntimeRoot(root) then
+        return
+    end
     if humanoid ~= nil then
         humanoid.AutoRotate = false
         if engine.ignore_inputs then
@@ -1246,6 +1250,15 @@ local function enterDisable()
     end
 end
 
+local function resetLevelToStart()
+    local level = getLevel()
+    if type(level) == "table" and type(level.reset) == "function" then
+        pcall(function()
+            level:reset()
+        end)
+    end
+end
+
 local function startRecording()
     pendingPlayback = nil
     playbackFinished = false
@@ -1254,9 +1267,12 @@ local function startRecording()
     clear()
     lastCheckpointFrame = nil
     engine.m_currentFrame = 0
+    engine.m_inputIndex = 0
+    engine.m_physicIndex = 0
     tickAccumulator = 0
     playbackPrevPos = nil
     engine.mode = "record"
+    resetLevelToStart()
     startModeWork()
     if typeof(syncModeRadios) == "function" then
         syncModeRadios()
@@ -1270,8 +1286,15 @@ local function setRecordMode()
     pendingPlayback = if isPlaying() then nil else "record"
     playbackFinished = false
     releasePlaybackStates()
+    clear()
     lastCheckpointFrame = nil
+    engine.m_currentFrame = 0
+    engine.m_inputIndex = 0
+    engine.m_physicIndex = 0
     engine.mode = "record"
+    if isPlaying() then
+        resetLevelToStart()
+    end
     startModeWork()
     if typeof(syncModeRadios) == "function" then
         syncModeRadios()
@@ -1279,6 +1302,9 @@ local function setRecordMode()
 end
 
 local function beginPlayback(targetMode: string): boolean
+    if #engine.m_inputFrames == 0 and #engine.m_physicFrames == 0 then
+        return false
+    end
     if not isPlaying() then
         pendingPlayback = targetMode
         playbackFinished = false
@@ -1293,7 +1319,7 @@ local function beginPlayback(targetMode: string): boolean
     if bufferTps > 0 then
         engine.tps = bufferTps
     end
-    if #engine.m_physicFrames == 0 then
+    if #engine.m_inputFrames == 0 and #engine.m_physicFrames == 0 then
         return false
     end
     local _, humanoid, root = currentCharacter()
@@ -1312,26 +1338,29 @@ local function beginPlayback(targetMode: string): boolean
     engine.m_currentFrame = 0
     tickAccumulator = 0
     playbackPrevPos = nil
-    if not capturePlaybackStates() then
-        if typeof(syncModeRadios) == "function" then
-            syncModeRadios()
+    engine.mode = targetMode
+    if not isRuntimeRoot(root) then
+        if not capturePlaybackStates() then
+            if typeof(syncModeRadios) == "function" then
+                syncModeRadios()
+            end
+            return false
         end
-        return false
-    end
-    local first = engine.m_physicFrames[1]
-    if first ~= nil then
-        if isRuntimeRoot(root) then
-            writeRootState(root, first)
-            playbackPrevPos = Vector3.new(tonumber(first.x) or 0, tonumber(first.y) or 0, 0)
-        else
+        local first = engine.m_physicFrames[1]
+        if first ~= nil then
             root.CFrame = CFrame.new(first.x, first.y, first.z)
                 * CFrame.fromOrientation(first.ox, first.oy, first.oz)
             playbackPrevPos = Vector3.new(first.x, first.y, first.z)
         end
+        setupPlaybackAnimation(humanoid)
+    else
+        resetLevelToStart()
+        engine.m_currentFrame = 0
+        engine.m_inputIndex = 0
+        engine.m_physicIndex = 0
+        playbackFinished = false
     end
-    setupPlaybackAnimation(humanoid)
     pendingPlayback = nil
-    engine.mode = targetMode
     startModeWork()
     if typeof(syncModeRadios) == "function" then
         syncModeRadios()
@@ -1418,21 +1447,93 @@ local function applyInterpolated(a: any, b: any, mix: number, root: any)
     end
 end
 
-local function fireInput(entry: any, humanoid: Humanoid?)
+local replayingInput = false
+
+local VirtualInputManager: any = nil
+pcall(function()
+    VirtualInputManager = game:GetService("VirtualInputManager")
+end)
+
+local pendingJumpPresses: { boolean } = {}
+local jumpHeld = false
+local jumpFlushConn: RBXScriptConnection? = nil
+
+local function ensureJumpFlush(): ()
+    if jumpFlushConn ~= nil then
+        return
+    end
+    jumpFlushConn = RunService.Heartbeat:Connect(function()
+        if #pendingJumpPresses == 0 then
+            return
+        end
+        local queue = pendingJumpPresses
+        pendingJumpPresses = {}
+        for _, down in ipairs(queue) do
+            local ok = pcall(function()
+                (VirtualInputManager :: any):SendKeyEvent(down, Enum.KeyCode.Space, false, game)
+            end)
+            if ok then
+                jumpHeld = down
+            end
+        end
+    end)
+end
+
+local function releaseHeldJump(): ()
+    if not jumpHeld then
+        return
+    end
+    jumpHeld = false
+    pcall(function()
+        (VirtualInputManager :: any):SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+    end)
+end
+
+ensureJumpFlush()
+
+local function dispatchJumpInput(down: boolean): boolean
+    if typeof(VirtualInputManager) ~= "Instance" then
+        return false
+    end
+    ensureJumpFlush()
+    pendingJumpPresses[#pendingJumpPresses + 1] = down
+    return true
+end
+
+local function fireInput(entry: any, humanoid: Humanoid?, levelOverride: any?)
+    local level = levelOverride or getLevel()
     local isJump = entry.button == Enum.KeyCode.Space.Value
         or entry.button == -1
         or entry.button == -2
-    if isJump then
-        local level = getLevel()
-        if type(level) == "table" then
-            pcall(function()
-                if entry.down then
-                    level:jump()
-                else
-                    level:stopJump()
+    if type(level) == "table" then
+        local isP2 = entry.isPlayer2 == true
+        replayingInput = true
+        local dispatched = isJump and not isP2 and dispatchJumpInput(entry.down == true)
+        pcall(function()
+            if isJump then
+                if not dispatched then
+                    if entry.down then
+                        level:jump(isP2)
+                    else
+                        level:stopJump(isP2)
+                    end
                 end
-            end)
-        end
+            elseif entry.button == Enum.KeyCode.A.Value or entry.button == Enum.KeyCode.Left.Value then
+                if entry.down and type(level.pushLeft) == "function" then
+                    level:pushLeft(isP2)
+                elseif not entry.down and type(level.stopPushLeft) == "function" then
+                    level:stopPushLeft(isP2)
+                end
+            elseif entry.button == Enum.KeyCode.D.Value or entry.button == Enum.KeyCode.Right.Value then
+                if entry.down and type(level.pushRight) == "function" then
+                    level:pushRight(isP2)
+                elseif not entry.down and type(level.stopPushRight) == "function" then
+                    level:stopPushRight(isP2)
+                end
+            end
+        end)
+        replayingInput = false
+        return
     end
     if humanoid == nil or entry.button ~= Enum.KeyCode.Space.Value or not entry.down then
         return
@@ -1450,7 +1551,7 @@ local function fireInput(entry: any, humanoid: Humanoid?)
     playbackAnim.airLatch = math.ceil(tps * 0.5)
 end
 
-local function handleCommands(humanoid: Humanoid?)
+local function handleCommands(humanoid: Humanoid?, levelOverride: any?)
     local inputFrames = engine.m_inputFrames
     local size = #inputFrames
     if engine.mode == "continue_mode" then
@@ -1471,7 +1572,7 @@ local function handleCommands(humanoid: Humanoid?)
     end
     while engine.m_inputIndex < size and engine.m_currentFrame >= inputFrames[engine.m_inputIndex + 1].frame do
         engine.m_inputIndex += 1
-        fireInput(inputFrames[engine.m_inputIndex], humanoid)
+        fireInput(inputFrames[engine.m_inputIndex], humanoid, levelOverride)
     end
 end
 
@@ -1616,6 +1717,20 @@ local function captureRawInput(input: InputObject, down: boolean)
     if button == nil then
         return
     end
+    local level = getLevel()
+    if type(level) == "table" then
+        local isJump = button == Enum.KeyCode.Space.Value or button == -1 or button == -2
+        if isJump then
+            return
+        end
+        table.insert(engine.m_inputFrames, {
+            frame = engine.m_currentFrame,
+            down = down,
+            button = button :: number,
+            isPlayer2 = false,
+        })
+        return
+    end
     table.insert(engine.m_inputFrames, {
         frame = engine.m_currentFrame + 1,
         down = down,
@@ -1661,8 +1776,8 @@ handleRecordDeath = function(): ()
     if engine.mode ~= "record" or not isPlaying() then
         return
     end
-    local target = lastCheckpointFrame or 0
-    truncateRecording(target)
+
+    truncateRecording(lastCheckpointFrame or 0)
 end
 
 local function detachAdaptiveHooks()
@@ -1690,10 +1805,14 @@ local function attachAdaptiveHooks()
     end
     detachAdaptiveHooks()
     hookedReplayLevel = level
-    local function checkpointHook(nextHook, self, ...)
-        local results = table.pack(nextHook(self, ...))
+    local checkpointFrames: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+    local function checkpointHook(nextHook, self, checkpoint, ...)
+        local results = table.pack(nextHook(self, checkpoint, ...))
         if engine.mode == "record" and isPlaying() then
             lastCheckpointFrame = engine.m_currentFrame
+            if checkpoint ~= nil then
+                checkpointFrames[checkpoint] = engine.m_currentFrame
+            end
         end
         return table.unpack(results, 1, results.n)
     end
@@ -1703,18 +1822,160 @@ local function attachAdaptiveHooks()
             checkpointUnhooks[#checkpointUnhooks + 1] = unhook
         end
     end
+
+    local function syncInputIndexToTick(targetTick: number)
+        local inputFrames = engine.m_inputFrames
+        local idx = 0
+        while idx < #inputFrames and inputFrames[idx + 1].frame <= targetTick do
+            idx += 1
+        end
+        engine.m_inputIndex = idx
+    end
+
+    local function activeCheckpointFrame(lvl: any): (number?, boolean)
+        if type(lvl) ~= "table" or rawget(lvl, "isPracticeEnabled") ~= true then
+            return nil, false
+        end
+        if type(lvl.getCheckpoint) == "function" then
+            local okCp, cp = pcall(function()
+                return lvl:getCheckpoint()
+            end)
+            if okCp and cp ~= nil and checkpointFrames[cp] ~= nil then
+                return checkpointFrames[cp], true
+            end
+        end
+
+        if lastCheckpointFrame ~= nil then
+            return lastCheckpointFrame, true
+        end
+        return 0, true
+    end
+
     local function deathHook(nextHook, self, ...)
         local results = table.pack(nextHook(self, ...))
         if engine.mode == "record" and handleRecordDeath ~= nil then
             handleRecordDeath()
+        elseif engine.mode == "play" or engine.mode == "continue_mode" then
+            local cpTick, inPractice = activeCheckpointFrame(self)
+            if not inPractice then
+                cpTick = lastCheckpointFrame or 0
+            end
+            cpTick = cpTick or 0
+            engine.m_currentFrame = cpTick
+            syncInputIndexToTick(cpTick)
+            playbackFinished = false
         end
         return table.unpack(results, 1, results.n)
     end
-    for _, name in ipairs({ "reset", "resetLevelStateViaCheckpoint", "onDied", "onRespawn" }) do
+    for _, name in ipairs({ "resetLevelStateViaCheckpoint", "onDied", "onRespawn" }) do
         local unhook = U.Hook(level, name, "dw_replay_reset", deathHook)
         if type(unhook) == "function" then
             deathUnhooks[#deathUnhooks + 1] = unhook
         end
+    end
+
+    local unhookReset0 = U.Hook(level, "reset", "dw_replay_reset_zero", function(nextHook, self, ...)
+        local results = table.pack(nextHook(self, ...))
+        local cpTick, inPractice = activeCheckpointFrame(self)
+        if engine.mode == "record" and isPlaying() then
+            if inPractice then
+
+                local target = cpTick
+                if target == nil then
+                    target = lastCheckpointFrame
+                end
+                if target == nil then
+                    target = 0
+                end
+                lastCheckpointFrame = (target > 0) and target or nil
+                truncateRecording(target)
+            else
+                lastCheckpointFrame = 0
+                truncateRecording(0)
+                engine.m_currentFrame = 0
+            end
+        elseif engine.mode == "play" or engine.mode == "continue_mode" then
+            local targetTick = 0
+            if inPractice then
+                targetTick = cpTick
+                if targetTick == nil then
+                    targetTick = lastCheckpointFrame or 0
+                end
+            else
+                targetTick = 0
+            end
+            engine.m_currentFrame = targetTick
+            syncInputIndexToTick(targetTick)
+            engine.m_physicIndex = 0
+            playbackFinished = false
+        end
+        return table.unpack(results, 1, results.n)
+    end)
+    if type(unhookReset0) == "function" then
+        deathUnhooks[#deathUnhooks + 1] = unhookReset0
+    end
+
+    local unhookJump = U.Hook(level, "jump", "dw_replay_jump", function(nextHook, self, isP2, ...)
+        if engine.mode == "record" and isPlaying() and not replayingInput then
+            table.insert(engine.m_inputFrames, {
+                frame = engine.m_currentFrame,
+                down = true,
+                button = Enum.KeyCode.Space.Value,
+                isPlayer2 = isP2 == true,
+            })
+        end
+        return nextHook(self, isP2, ...)
+    end)
+    if type(unhookJump) == "function" then
+        deathUnhooks[#deathUnhooks + 1] = unhookJump
+    end
+
+    local unhookStopJump = U.Hook(level, "stopJump", "dw_replay_stopjump", function(nextHook, self, isP2, ...)
+        if engine.mode == "record" and isPlaying() and not replayingInput then
+            table.insert(engine.m_inputFrames, {
+                frame = engine.m_currentFrame,
+                down = false,
+                button = Enum.KeyCode.Space.Value,
+                isPlayer2 = isP2 == true,
+            })
+        end
+        return nextHook(self, isP2, ...)
+    end)
+    if type(unhookStopJump) == "function" then
+        deathUnhooks[#deathUnhooks + 1] = unhookStopJump
+    end
+
+    local unhookTick = U.Hook(level, "tick", "dw_replay_tick", function(nextHook, self, ...)
+        local active = rawget(self, "paused") ~= true
+            and rawget(self, "dead") ~= true
+            and rawget(self, "completed") ~= true
+        if active then
+            if engine.mode == "record" then
+                engine.m_currentFrame += 1
+            elseif engine.mode == "play" or engine.mode == "continue_mode" then
+                engine.m_currentFrame += 1
+                if not playbackFinished then
+                    handleCommands(nil, self)
+                end
+            end
+        end
+        local results = table.pack(nextHook(self, ...))
+        if active and engine.mode == "play" and not playbackFinished then
+            local inputFrames = engine.m_inputFrames
+            if #inputFrames > 0 and engine.m_inputIndex >= #inputFrames then
+                local lastFrame = inputFrames[#inputFrames].frame
+                if #engine.m_physicFrames > 0 then
+                    lastFrame = math.max(lastFrame, engine.m_physicFrames[#engine.m_physicFrames].frame)
+                end
+                if engine.m_currentFrame >= lastFrame then
+                    finishPlayback()
+                end
+            end
+        end
+        return table.unpack(results, 1, results.n)
+    end)
+    if type(unhookTick) == "function" then
+        deathUnhooks[#deathUnhooks + 1] = unhookTick
     end
 end
 
@@ -1732,9 +1993,8 @@ end
 
 local function mouseAnchor(): Vector2
     local ok, location = pcall(function()
-        local inset = GuiService:GetGuiInset()
         local mouse = UserInputService:GetMouseLocation()
-        return Vector2.new(mouse.X - inset.X, mouse.Y - inset.Y)
+        return Vector2.new(mouse.X, mouse.Y)
     end)
     if ok and typeof(location) == "Vector2" then
         return location
@@ -1779,8 +2039,12 @@ makeWarningModal = function(config: { any }): any
         GlowSpread = 500,
         OnButton = function(buttonName: string)
             widget.Close()
-            if buttonName == config.Yes and typeof(config.OnYes) == "function" then
-                config.OnYes()
+            if buttonName == config.Yes then
+                if typeof(config.OnYes) == "function" then
+                    config.OnYes()
+                end
+            elseif buttonName == "Cancel" and typeof(config.OnCancel) == "function" then
+                config.OnCancel()
             end
         end,
         Parent = (replayWindow :: any)._screenGui,
@@ -1857,6 +2121,15 @@ local function refreshLabels()
     end
 end
 
+do
+    local scope = genv.GDH_SCRIPT_SCOPE or "Global"
+    if Save ~= nil and typeof(Save.SetRadio) == "function" then
+        for _, name in ipairs({ "Disable", "Record", "Play", "Continue" }) do
+            pcall(Save.SetRadio, "Replay Engine::" .. name, false, scope)
+        end
+    end
+end
+
 replayWindow:AddRadioRow({
     {
         Name = "Disable",
@@ -1879,10 +2152,11 @@ replayWindow:AddRadioRow({
             end
             if get_actions_size() > 0 then
                 if recordOverwriteModal ~= nil then
+
+                    recordConfirmPending = true
                     recordOverwriteModal.ShowCentered()
-                end
-                if typeof(syncModeRadios) == "function" then
-                    syncModeRadios()
+                else
+                    startRecording()
                 end
             else
                 startRecording()
@@ -1896,7 +2170,11 @@ replayWindow:AddRadioRow({
             if engine.mode == "play" then
                 return
             end
-            beginPlayback("play")
+            if not beginPlayback("play") then
+                if typeof(syncModeRadios) == "function" then
+                    syncModeRadios()
+                end
+            end
         end,
     },
 })
@@ -1909,7 +2187,11 @@ replayWindow:AddRadioRow({
             if engine.mode == "continue_mode" then
                 return
             end
-            beginPlayback("continue_mode")
+            if not beginPlayback("continue_mode") then
+                if typeof(syncModeRadios) == "function" then
+                    syncModeRadios()
+                end
+            end
         end,
     },
 }, 2)
@@ -1935,16 +2217,150 @@ syncModeRadios = function()
     if typeof(apis) ~= "table" then
         return
     end
-    local target = RADIO_FOR_MODE[engine.mode]
-    for name, frame in modeRadioFrames do
-        local api = apis[frame]
-        if api ~= nil then
+    local target = RADIO_FOR_MODE[engine.mode] or "Disable"
+    local targetFrame = modeRadioFrames[target]
+
+    if targetFrame ~= nil then
+        local targetApi = apis[targetFrame]
+        if targetApi ~= nil then
             pcall(function()
-                api.SetActive(name == target)
+                targetApi.SetActive(true, true)
             end)
         end
     end
+    for name, frame in modeRadioFrames do
+        local shouldBeActive = (name == target)
+        if not shouldBeActive then
+            local api = apis[frame]
+            if api ~= nil then
+                pcall(function()
+                    api.SetActive(false, true)
+                end)
+            end
+        end
+
+        if not shouldBeActive then
+            pcall(function()
+                frame:SetAttribute("Active", false)
+                local dot = frame:FindFirstChild("Dot")
+                if dot ~= nil then
+                    dot.Visible = false
+                    dot.Size = UDim2.fromOffset(0, 0)
+                end
+                local dotShadow = frame:FindFirstChild("DotShadow")
+                if dotShadow ~= nil then
+                    dotShadow.Visible = false
+                    dotShadow.Size = UDim2.fromOffset(0, 0)
+                end
+            end)
+        end
+        if Save ~= nil then
+            pcall(Save.SetRadio, "Replay Engine::" .. name, shouldBeActive, "Global")
+        end
+    end
+
+    if targetFrame == nil then
+        for name, frame in modeRadioFrames do
+            if name == "Disable" then
+                local api = apis[frame]
+                if api ~= nil then
+                    pcall(function() api.SetActive(true, true) end)
+                end
+                break
+            end
+        end
+    end
 end
+
+local function applyModeRadioVisual(frame: Instance, active: boolean): ()
+    local H = Theme.Layout.ToggleHeight or 24
+    local ORr = H * 0.5
+    local IR = ORr * 0.5
+    local t = if active then 1 else 0
+    local ring = frame:FindFirstChild("Ring")
+    if ring ~= nil then
+        local ringW = 2 + t * 0.4
+        local rMid = ORr - ringW * 0.5
+        local rD = math.floor(rMid * 2 + 0.5)
+        ring.Size = UDim2.fromOffset(rD, rD)
+        local ringStroke = ring:FindFirstChildOfClass("UIStroke")
+        if ringStroke ~= nil then
+            ringStroke.Color = if active then Theme.Colors.RadioRingOn else Theme.Colors.RadioRingOff
+            ringStroke.Thickness = ringW
+        end
+    end
+    local dotR = IR * t
+    local dotD = math.floor(dotR * 2 + 0.5)
+    dotD += dotD % 2
+    local dot = frame:FindFirstChild("Dot")
+    if dot ~= nil then
+        dot.Visible = dotR > 0.5
+        dot.Size = UDim2.fromOffset(dotD, dotD)
+        dot.BackgroundColor3 = if active then Theme.Colors.RadioDotOn else Color3.new(0, 0, 0)
+        dot.BackgroundTransparency = 1 - t
+    end
+    local dotShadow = frame:FindFirstChild("DotShadow")
+    if dotShadow ~= nil then
+        dotShadow.Visible = dotR > 0.5
+        dotShadow.Size = UDim2.fromOffset(dotD + 2, dotD + 2)
+        dotShadow.BackgroundTransparency = 1 - 0.15 * t
+    end
+    local layer = frame:FindFirstChild("Layer")
+    if layer ~= nil then
+        layer.BackgroundColor3 = if active then Theme.Colors.RadioLayerOn else Theme.Colors.RadioLayerOff
+        layer.BackgroundTransparency = 1
+    end
+end
+
+local function forceModeRadioVisuals(): ()
+    local targetName = RADIO_FOR_MODE[engine.mode] or "Disable"
+    for name, frame in modeRadioFrames do
+        pcall(applyModeRadioVisual, frame, name == targetName)
+    end
+end
+
+local function modeRadiosMatch(visibleCheck: boolean): boolean
+    local targetName = RADIO_FOR_MODE[engine.mode] or "Disable"
+    local apis = genv.GDH_RadioButtonApis
+    if typeof(apis) ~= "table" then
+        return true
+    end
+    for name, frame in modeRadioFrames do
+        local api = apis[frame]
+        local want = (name == targetName)
+        if api == nil or api.GetActive() ~= want then
+            return false
+        end
+        local dot = frame:FindFirstChild("Dot")
+        if dot ~= nil then
+            local shown = dot.Visible
+            if visibleCheck then
+                shown = shown and dot.AbsoluteSize.X > 1
+            end
+            if shown ~= want then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+task.defer(function()
+    if typeof(syncModeRadios) == "function" then
+        syncModeRadios()
+        task.wait()
+        forceModeRadioVisuals()
+    end
+end)
+
+replayWindow.Root:GetPropertyChangedSignal("Visible"):Connect(function()
+    if replayWindow.Root.Visible and typeof(syncModeRadios) == "function" then
+
+        pcall(forceModeRadioVisuals)
+        syncModeRadios()
+        task.defer(forceModeRadioVisuals)
+    end
+end)
 
 replayWindow:AddSeparator()
 
@@ -2076,7 +2492,14 @@ recordOverwriteModal = makeWarningModal({
     Body = "You currently have actions stored in the buffer.\nStarting a new recording will clear your current unsaved active macro.\n\nAre you sure you want to proceed?",
     Yes = "Yes, Overwrite",
     OnYes = function()
+        recordConfirmPending = false
         startRecording()
+    end,
+    OnCancel = function()
+        recordConfirmPending = false
+        if typeof(syncModeRadios) == "function" then
+            syncModeRadios()
+        end
     end,
 })
 
@@ -2109,6 +2532,17 @@ clearModal = makeWarningModal({
 
 local function onHeartbeat(dtValue: number)
     if not isPlaying() then
+
+        if pendingPlayback == nil and (engine.mode == "play" or engine.mode == "continue_mode") then
+            enterDisable()
+        end
+        return
+    end
+    local levelNow = getLevel()
+    if type(levelNow) == "table" and rawget(levelNow, "completed") == true
+        and (engine.mode == "play" or engine.mode == "continue_mode")
+    then
+        enterDisable()
         return
     end
     attachAdaptiveHooks()
@@ -2142,6 +2576,9 @@ local function onHeartbeat(dtValue: number)
     local _, humanoid, root = currentCharacter()
     if root == nil then
         tickAccumulator = 0
+        return
+    end
+    if isRuntimeRoot(root) then
         return
     end
     if humanoid ~= nil then
@@ -2198,6 +2635,10 @@ stopModeWork = function(): ()
     if heartbeatConn ~= nil then
         heartbeatConn:Disconnect()
         heartbeatConn = nil
+    end
+
+    if jumpHeld or pendingJumpPresses[#pendingJumpPresses] == true then
+        pendingJumpPresses[#pendingJumpPresses + 1] = false
     end
     tickAccumulator = 0
 end
@@ -2287,6 +2728,10 @@ local windowRootConn = replayWindow.Root.Destroying:Connect(function()
     detachAdaptiveHooks()
     engine.mode = "disable"
     stopModeWork()
+    if jumpFlushConn ~= nil then
+        jumpFlushConn:Disconnect()
+        jumpFlushConn = nil
+    end
 end)
 
 characterAddedConn = Players.LocalPlayer.CharacterAdded:Connect(function(character: Model)
@@ -2304,7 +2749,10 @@ do
     local character = if player ~= nil then player.Character else nil
     if character ~= nil then
         local humanoid = character:FindFirstChildOfClass("Humanoid")
-        if humanoid ~= nil then
+        if isRuntimeRoot(root) then
+        return
+    end
+    if humanoid ~= nil then
             attachDeathHook(humanoid)
         end
     end
@@ -2314,6 +2762,13 @@ task.spawn(function()
     task.wait(0.3)
     while windowRootConn.Connected do
         refreshLabels()
+
+        if not recordConfirmPending and typeof(syncModeRadios) == "function" then
+            if not modeRadiosMatch(replayWindow.Root.Visible) then
+                syncModeRadios()
+                forceModeRadioVisuals()
+            end
+        end
         task.wait(0.2)
     end
 end)
@@ -2324,6 +2779,8 @@ genv.GDH_REPLAY_STATE = function()
         playing = isPlaying(),
         checkpoint = lastCheckpointFrame,
         frames = #engine.m_physicFrames,
+        inputs = #engine.m_inputFrames,
+        animations = #engine.m_animFrames,
     }
 end
 

@@ -208,19 +208,95 @@ local function Slider(config: SliderConfig): Frame
                 loopConn = nil
                 conn:Disconnect()
             end
-        end)
+    end)
         loopConn = conn
     end
 
+    local hovered, dragging = false, false
+    local editBox: TextBox? = nil
+    local lastClickAt = 0
+    local doubleClickWindow = 0.35
+
+    local function finishEditing()
+        local editor = editBox
+        if not editor then
+            return
+        end
+        editBox = nil
+
+        local parsed = tonumber(editor.Text)
+        if parsed ~= nil then
+            applyValue(parsed, true)
+        else
+            applyValue(value, false)
+        end
+
+        valueLabel.Visible = true
+        editor:Destroy()
+    end
+
+    local function beginEditing()
+        if editBox then
+            return
+        end
+
+        local editor = Instance.new("TextBox")
+        editBox = editor
+        editor.Name = "ValueInput"
+        editor.BackgroundColor3 = Theme.Colors.ButtonBG
+        editor.BackgroundTransparency = 0
+        editor.BorderSizePixel = 0
+        editor.ClearTextOnFocus = false
+        editor.FontFace = Theme.GetFontFace()
+        editor.Text = string.format("%." .. precision .. "f", value)
+        editor.TextColor3 = Theme.Colors.SliderTextHeld
+        editor.TextSize = valueLabel.TextSize
+        editor.TextXAlignment = Enum.TextXAlignment.Left
+        editor.TextYAlignment = Enum.TextYAlignment.Center
+        editor.Position = UDim2.fromOffset(0, 0)
+        editor.Size = UDim2.fromScale(1, 1)
+        editor.ZIndex = 3
+        local editorCorner = Instance.new("UICorner")
+        editorCorner.CornerRadius = UDim.new(1, 0)
+        editorCorner.Parent = editor
+        local editorPadding = Instance.new("UIPadding")
+        editorPadding.PaddingLeft = UDim.new(0, 6)
+        editorPadding.PaddingRight = UDim.new(0, 6)
+        editorPadding.Parent = editor
+        editor.Parent = pill
+        valueLabel.Visible = false
+
+        editor.FocusLost:Connect(function()
+            if editBox == editor then
+                finishEditing()
+            end
+        end)
+        editor:CaptureFocus()
+        editor.SelectionStart = 1
+        editor.CursorPosition = #editor.Text + 1
+    end
+
+    pill.MouseButton1Click:Connect(function()
+        local now = os.clock()
+        if now - lastClickAt <= doubleClickWindow then
+            lastClickAt = 0
+            dragging = false
+            targetHeld = 0
+            targetHov = if hovered then 1 else 0
+            ensureLoop()
+            beginEditing()
+        else
+            lastClickAt = now
+        end
+    end)
+
     local UIS = game:GetService("UserInputService")
     local GuiService = game:GetService("GuiService")
-    local hovered, dragging = false, false
     local lastX: number? = nil
 
     local function pointerGuiPos(): Vector2
-        local inset = GuiService:GetGuiInset()
         local loc = UIS:GetMouseLocation()
-        return Vector2.new(loc.X - inset.X, loc.Y - inset.Y)
+        return Vector2.new(loc.X, loc.Y)
     end
 
     local function pointerGuiPosOf(input: InputObject): Vector2
@@ -258,10 +334,6 @@ local function Slider(config: SliderConfig): Frame
         targetHeld = 1
         ensureLoop()
 
-        if not deltaMode then
-            applyValue(minV + (maxV - minV)
-                * relFromPoint(pointerGuiPos()), true)
-        end
     end)
     UIS.InputChanged:Connect(function(input: InputObject)
         if not dragging then
@@ -270,22 +342,19 @@ local function Slider(config: SliderConfig): Frame
         if input.UserInputType == Enum.UserInputType.MouseMovement or
            input.UserInputType == Enum.UserInputType.Touch
         then
-            if deltaMode then
-
-                local x = pointerGuiPosOf(input).X
-                if lastX == nil then
-                    lastX = x
-                else
-                    local dx = x - lastX
-                    lastX = x
-
-                    if dx ~= 0 and math.abs(dx) < 400 then
-                        applyValue(value + dx * increment, true)
-                    end
-                end
+            local x = pointerGuiPosOf(input).X
+            if lastX == nil then
+                lastX = x
             else
-                applyValue(minV + (maxV - minV)
-                    * relFromPoint(pointerGuiPosOf(input)), true)
+                local dx = x - lastX
+                lastX = x
+
+                if dx ~= 0 and math.abs(dx) < 400 then
+                    local delta = if deltaMode
+                        then dx * increment
+                        else dx * (maxV - minV) / math.max(pill.AbsoluteSize.X, 1)
+                    applyValue(value + delta, true)
+                end
             end
         end
     end)

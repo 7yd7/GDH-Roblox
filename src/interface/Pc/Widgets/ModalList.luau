@@ -221,9 +221,9 @@ function ModalList.create(config: ModalListConfig): {
         s.Size = UDim2.new(1, 0, 0, listHeight)
         s.CanvasSize = UDim2.fromScale(0, 0)
         s.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        s.ScrollBarThickness = Theme.Layout.ScrollBarWidth
+        s.ScrollBarThickness = 0
         s.ScrollBarImageColor3 = Theme.Colors.ResizeHandle
-        s.ScrollBarImageTransparency = 0.3
+        s.ScrollBarImageTransparency = 1
         s.LayoutOrder = 1
         s.ZIndex = zIndex + 2
         s.Parent = content
@@ -476,9 +476,8 @@ function ModalList.create(config: ModalListConfig): {
             if input.UserInputType == Enum.UserInputType.Touch then
                 return input.Position
             end
-            local inset = GuiService:GetGuiInset()
             local loc = UserInputService:GetMouseLocation()
-            return Vector2.new(loc.X - inset.X, loc.Y - inset.Y)
+            return Vector2.new(loc.X, loc.Y)
         end
 
         local function isTopmostUnderPointer(pt: Vector2): boolean

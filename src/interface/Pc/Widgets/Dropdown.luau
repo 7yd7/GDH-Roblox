@@ -323,6 +323,28 @@ local function Dropdown(config: DropdownConfig): Frame
     local outsideConn: RBXScriptConnection? = nil
     local escConn: RBXScriptConnection? = nil
     local rowBaseZ = 1
+    local lastInsideInput: InputObject? = nil
+
+    box.InputBegan:Connect(function(input: InputObject)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            lastInsideInput = input
+        end
+    end)
+    popup.InputBegan:Connect(function(input: InputObject)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            lastInsideInput = input
+        end
+    end)
+    for _, btn in itemButtons do
+        btn.InputBegan:Connect(function(input: InputObject)
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+                or input.UserInputType == Enum.UserInputType.Touch then
+                lastInsideInput = input
+            end
+        end)
+    end
 
     local function closePopup(_instant: boolean?)
         if not open then
@@ -365,26 +387,31 @@ local function Dropdown(config: DropdownConfig): Frame
 
         local camera = workspace.CurrentCamera
         local viewport = camera and camera.ViewportSize or Vector2.new(1920, 1080)
-        local inset = GuiService:GetGuiInset()
-        local screenBottom = math.max(1, viewport.Y - inset.Y)
+        local screenBottom = math.max(1, viewport.Y)
         local screenRight = math.max(1, viewport.X)
         local boxTop = box.AbsolutePosition.Y
         local boxBot = boxTop + box.AbsoluteSize.Y
         local popupWidth = box.AbsoluteSize.X
 
         if layer then
-            local belowFits = boxBot + 2 + popupH <= screenBottom
-            local aboveFits = boxTop - 2 - popupH >= 0
+            local layerPos = layer.AbsolutePosition
+            local layerSize = layer.AbsoluteSize
+            local maxBottom = if layerSize.Y > 0 then (layerPos.Y + layerSize.Y) else screenBottom
+            local maxRight = if layerSize.X > 0 then (layerPos.X + layerSize.X) else screenRight
+            local minTop = layerPos.Y
+            local minLeft = layerPos.X
+            local belowFits = boxBot + 2 + popupH <= maxBottom
+            local aboveFits = boxTop - 2 - popupH >= minTop
             local popupY
             if belowFits then
                 popupY = boxBot + 2
             elseif aboveFits then
                 popupY = boxTop - 2 - popupH
             else
-                popupY = math.clamp(boxBot + 2, 0, math.max(0, screenBottom - popupH))
+                popupY = math.clamp(boxBot + 2, minTop, math.max(minTop, maxBottom - popupH))
             end
-            local popupX = math.clamp(box.AbsolutePosition.X, 0, math.max(0, screenRight - popupWidth))
-            popup.Position = UDim2.fromOffset(popupX, popupY)
+            local popupX = math.clamp(box.AbsolutePosition.X, minLeft, math.max(minLeft, maxRight - popupWidth))
+            popup.Position = UDim2.fromOffset(popupX - layerPos.X, popupY - layerPos.Y)
             popup.Size = UDim2.fromOffset(popupWidth, popupH)
         else
             local clipTop, clipBottom = nil, nil
@@ -427,19 +454,12 @@ local function Dropdown(config: DropdownConfig): Frame
             if not isMain then
                 return
             end
-            local mouse = UserInputService:GetMouseLocation()
-                - GuiService:GetGuiInset()
-            local function hit(px: number, py: number, sx: number, sy: number): boolean
-                return mouse.X >= px and mouse.X <= px + sx
-                    and mouse.Y >= py and mouse.Y <= py + sy
-            end
-            local overBox = hit(box.AbsolutePosition.X, box.AbsolutePosition.Y,
-                box.AbsoluteSize.X, box.AbsoluteSize.Y)
-            local overList = hit(popup.AbsolutePosition.X, popup.AbsolutePosition.Y,
-                popup.AbsoluteSize.X, popup.AbsoluteSize.Y)
-            if not overBox and not overList then
+            task.defer(function()
+                if not open or lastInsideInput == input then
+                    return
+                end
                 closePopup()
-            end
+            end)
         end)
 
         escConn = UserInputService.InputBegan:Connect(function(input: InputObject)

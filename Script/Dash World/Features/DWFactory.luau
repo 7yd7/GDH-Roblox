@@ -89,7 +89,7 @@ function Factory.Toggle(window, options)
 
     local function apply(state)
         enabled = state == true
-        if type(Util) == "table" and type(Util.RegisterCheat) == "function" then
+        if options.Cheating == true and type(Util) == "table" and type(Util.RegisterCheat) == "function" then
             Util.RegisterCheat(options.Name or "Unknown", enabled)
         end
         stop()

@@ -1683,9 +1683,8 @@ end
 
 local function mouseAnchor(): Vector2
     local ok, location = pcall(function()
-        local inset = GuiService:GetGuiInset()
         local mouse = UserInputService:GetMouseLocation()
-        return Vector2.new(mouse.X - inset.X, mouse.Y - inset.Y)
+        return Vector2.new(mouse.X, mouse.Y)
     end)
     if ok and typeof(location) == "Vector2" then
         return location

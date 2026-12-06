@@ -43,6 +43,7 @@ return function()
     local RadioCell = importMobile("Widgets/Radio")
     local TextInputCell = importMobile("Widgets/TextInput")
     local ReplayTab = importMobile("Widgets/Replay")
+    local LabelsTab = importMobile("Widgets/Labels")
     local InfoPopup = importMobile("Widgets/InfoPopup")
     local SettingsTab = importMobile("Widgets/Settings")
     local SearchTab = importMobile("Widgets/Search")
@@ -675,6 +676,17 @@ return function()
             end
         end
         rowOrder = 0
+        if currentTabTitle == "Labels" and typeof(genv.GDH_Labels) == "table" then
+            LabelsTab({
+                List = list,
+                Overlay = menu,
+                Root = root,
+                Fit = fit,
+                Notify = notifyFn,
+                Refresh = refreshTabContent,
+            })
+            return
+        end
         if currentTabTitle == replayTabTitle then
             ReplayTab({
                 List = list,
