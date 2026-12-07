@@ -3,7 +3,7 @@ local genv = (typeof(getgenv) == "function" and getgenv())
     or {}
 
 local Import = genv.Import
-if typeof(Import) == "function" then
+if Import ~= nil then
     local ok, module = pcall(Import, "Function/Popup_GD")
     if ok and module ~= nil then
         return module

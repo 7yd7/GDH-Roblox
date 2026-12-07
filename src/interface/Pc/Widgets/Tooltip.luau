@@ -61,6 +61,7 @@ local _pendingText: string? = nil
 local _pendingTargets: TooltipTarget? = nil
 
 local _currentPos: Vector2? = nil
+local _mouseOffset: Vector2 = Vector2.zero
 
 local DEFAULT_HOVER_DELAY = 1.0
 local ANIM_IN_DURATION = 0.20
@@ -101,6 +102,32 @@ local function isMouseInsideTargets(targets: TooltipTarget?, mousePos: Vector2):
             and mousePos.Y >= p.Y and mousePos.Y <= (p.Y + s.Y)
     end
     return false
+end
+
+local function calibrateMouseOffset(targets: TooltipTarget?)
+    local raw = getGuiMousePosition()
+    if isMouseInsideTargets(targets, raw) then
+        _mouseOffset = Vector2.zero
+        return
+    end
+
+    local ok, topLeftInset = pcall(function()
+        return GuiService:GetGuiInset()
+    end)
+    if ok and typeof(topLeftInset) == "Vector2" and topLeftInset ~= Vector2.zero then
+        local minusInset = raw - topLeftInset
+        if isMouseInsideTargets(targets, minusInset) then
+            _mouseOffset = -topLeftInset
+            return
+        end
+        local plusInset = raw + topLeftInset
+        if isMouseInsideTargets(targets, plusInset) then
+            _mouseOffset = topLeftInset
+            return
+        end
+    end
+
+    _mouseOffset = Vector2.zero
 end
 
 local function getRepresentativeGuiObject(targets: TooltipTarget?): GuiObject?
@@ -268,10 +295,11 @@ local function ensureRenderLoop()
     _renderConn = RunService.RenderStepped:Connect(function(dt: number)
         initTheme()
 
-        local mousePos = getGuiMousePosition()
+        local rawMousePos = getGuiMousePosition()
+        local hitMousePos = rawMousePos + _mouseOffset
 
         if _currentTargets then
-            local stillInside = isMouseInsideTargets(_currentTargets, mousePos)
+            local stillInside = isMouseInsideTargets(_currentTargets, hitMousePos)
             if not stillInside then
                 _isHovered = false
                 _currentTargets = nil
@@ -315,10 +343,20 @@ local function ensureRenderLoop()
         end
 
         local hostGui = _activeScreenGui or findHostScreenGui(_currentTargets)
-        if not hostGui then
+        if not hostGui or not hostGui.Enabled then
+            if _container then
+                _container.Visible = false
+            end
+            _isHovered = false
+            _currentTargets = nil
+            _currentPos = nil
+            stopRenderLoop()
             return
         end
         ensureOverlay(hostGui)
+
+        local containerPos = if _container then _container.AbsolutePosition else Vector2.zero
+        local localMouse = hitMousePos - containerPos
 
         local screenScale = Theme.ScreenScale or 1.0
         local fontSize = Theme.Font.Body or 14
@@ -326,15 +364,17 @@ local function ensureRenderLoop()
 
         local dynamicW = computeTightWidth(_currentText, fontSize, screenScale, fixedH)
 
-        local disp = hostGui.AbsoluteSize
-        local targetX = mousePos.X + CURSOR_OFFSET.X
-        local targetY = mousePos.Y + CURSOR_OFFSET.Y
+        local disp = if _container and _container.AbsoluteSize.X > 0 and _container.AbsoluteSize.Y > 0
+            then _container.AbsoluteSize
+            else hostGui.AbsoluteSize
+        local targetX = localMouse.X + CURSOR_OFFSET.X
+        local targetY = localMouse.Y + CURSOR_OFFSET.Y
 
         if targetX + dynamicW > disp.X - SCREEN_MARGIN then
-            targetX = mousePos.X - dynamicW - CURSOR_OFFSET.X
+            targetX = localMouse.X - dynamicW - CURSOR_OFFSET.X
         end
         if targetY + fixedH > disp.Y - SCREEN_MARGIN then
-            targetY = mousePos.Y - fixedH - CURSOR_OFFSET.Y
+            targetY = localMouse.Y - fixedH - CURSOR_OFFSET.Y
         end
         if targetX < SCREEN_MARGIN then targetX = SCREEN_MARGIN end
         if targetY < SCREEN_MARGIN then targetY = SCREEN_MARGIN end
@@ -436,6 +476,7 @@ function Tooltip.Attach(targets: TooltipTarget, text: string)
     local conns: { RBXScriptConnection } = {}
 
     local function handlePointerEnter()
+        calibrateMouseOffset(targetList)
         local rep = targetList[1]
         local activeText = (rep and rep:GetAttribute("Description")) or text
         Tooltip.Show(activeText, targetList)

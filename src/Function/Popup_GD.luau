@@ -115,11 +115,22 @@ local fontBody: Font = Font.new("rbxasset://fonts/families/GoogleSans.json", Enu
 
 local panelImage = ""
 local buttonImage = ""
+local function resolveGD(name: string, path: string): string
+    if typeof(Import) == "table" and typeof(Import.RemoteOrLocal) == "function" then
+        local ok, asset = pcall(Import.RemoteOrLocal, "GD", name, path)
+        if ok and typeof(asset) == "string" then
+            return asset
+        end
+    end
+    local ok, asset = pcall(Import, path)
+    if ok and typeof(asset) == "string" then
+        return asset
+    end
+    return ""
+end
 task.spawn(function()
-    local ok1, img1 = pcall(Import, "Assets/GD/square01_001-uhd.png")
-    if ok1 and img1 and img1 ~= "" then panelImage = img1 end
-    local ok2, img2 = pcall(Import, "Assets/GD/Button.png")
-    if ok2 and img2 and img2 ~= "" then buttonImage = img2 end
+    panelImage = resolveGD("square01_001-uhd", "Assets/GD/square01_001-uhd.png")
+    buttonImage = resolveGD("Button", "Assets/GD/Button.png")
 end)
 
 local function toggleKeyName(): string

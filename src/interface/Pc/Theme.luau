@@ -77,7 +77,7 @@ Theme.Colors = {
     PopupSelected       = Color3.fromRGB(71, 71, 131),
     PopupRowHover       = Color3.fromRGB(104, 104, 191),
 
-    DroplistArrow      = "rbxassetid://110347693095273",
+    DroplistArrow      = "",
     DroplistBG         = Color3.fromRGB(27, 27, 74),
     DroplistStroke     = Color3.fromRGB(49, 49, 68),
 
@@ -92,11 +92,12 @@ Theme.Colors = {
     TooltipFG           = Color3.fromRGB(213, 196, 255),
     TooltipBorder       = Color3.fromRGB(213, 196, 255),
 
-    CloseIcon          = "rbxassetid://107165388866879",
-    InfoIcon           = "rbxassetid://116359281861345",
+    CloseIcon          = "",
+    InfoIcon           = "",
+    ArrowIcon          = "",
 
-    PanelBG            = "rbxassetid://92603007246770",
-    HeaderBGImage      = "rbxassetid://73912669848896",
+    PanelBG            = "",
+    HeaderBGImage      = "",
     PopupGlow          = "",
     PopupGlowColor     = Color3.fromRGB(0x78, 0x64, 0xF0),
     PopupGlowEdge      = 100 / 255,
@@ -278,6 +279,33 @@ function Theme.InitFont(importFn: (string) -> string)
             Theme.Colors.PopupGlow = glowAsset
         end
     end
+end
+
+function Theme.InitAssets(importTable: any)
+    local resolve: (string, string, string) -> string = function(_folder: string, _name: string, localPath: string): string
+        if typeof(importTable) == "table" and typeof(importTable.Asset) == "function" then
+            local ok, asset = pcall(importTable.Asset, localPath)
+            if ok and typeof(asset) == "string" then
+                return asset
+            end
+        end
+        return ""
+    end
+    if typeof(importTable) == "table" and typeof(importTable.RemoteOrLocal) == "function" then
+        resolve = function(folder: string, name: string, localPath: string): string
+            local ok, asset = pcall(importTable.RemoteOrLocal, folder, name, localPath)
+            if ok and typeof(asset) == "string" then
+                return asset
+            end
+            return ""
+        end
+    end
+    Theme.Colors.PanelBG = resolve("GDH-Pc", "down", "Assets/GDH-Pc/down.png")
+    Theme.Colors.HeaderBGImage = resolve("GDH-Pc", "Top", "Assets/GDH-Pc/Top.png")
+    Theme.Colors.CloseIcon = resolve("GDH-Pc", "close", "Assets/GDH-Pc/close.png")
+    Theme.Colors.DroplistArrow = resolve("GDH-Pc", "droplist", "Assets/GDH-Pc/droplist.png")
+    Theme.Colors.ArrowIcon = resolve("GDH-Pc", "files", "Assets/GDH-Pc/files.png")
+    Theme.Colors.InfoIcon = resolve("GDH-Pc", "show", "Assets/GDH-Pc/show.png")
 end
 
 function Theme.GetFontFace(): Font

@@ -67,7 +67,7 @@ local function ShowButton(config: ShowButtonConfig): ImageButton
     btn.BackgroundTransparency = 1
     btn.BorderSizePixel = 0
     btn.Selectable = false
-    btn.Image = config.Image or "rbxassetid://116359281861345"
+    btn.Image = config.Image or Theme.Colors.InfoIcon
     btn.Size = UDim2.fromOffset(sizeH, sizeH)
     btn.LayoutOrder = config.LayoutOrder or 0
 

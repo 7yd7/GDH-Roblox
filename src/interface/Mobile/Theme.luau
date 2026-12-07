@@ -115,11 +115,21 @@ function MobileTheme.GetAssets(): { [string]: string? }
         or {}
     local Import = genv.Import
     local function tryLoad(key: string, fileName: string)
-        if typeof(Import) == "table" and typeof(Import.Asset) == "function" then
-            local ok, asset = pcall(Import.Asset, "Assets/GDH/" .. fileName)
-            if ok and typeof(asset) == "string" and asset ~= "" then
-                assets[key] = asset
-            end
+        if typeof(Import) ~= "table" then
+            return
+        end
+        local path = "Assets/GDH/" .. fileName
+        local baseName = fileName:gsub("%.[%w]+$", "")
+        local ok, asset
+        if typeof(Import.RemoteOrLocal) == "function" then
+            ok, asset = pcall(Import.RemoteOrLocal, "GDH", baseName, path)
+        elseif typeof(Import.Asset) == "function" then
+            ok, asset = pcall(Import.Asset, path)
+        else
+            return
+        end
+        if ok and typeof(asset) == "string" and asset ~= "" then
+            assets[key] = asset
         end
     end
     tryLoad("TogglerOn", "GDH_togglerOn.png")

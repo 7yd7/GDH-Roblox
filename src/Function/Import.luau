@@ -182,23 +182,63 @@ function Import.Script(path: string)
     return nil
 end
 
+function Import.AssetIds(): { [string]: any }
+    if Import._ids ~= nil then
+        return Import._ids
+    end
+    local ids: { [string]: any } = {}
+    local pkg = genv.GDH_PACKAGE
+    local raw = if type(pkg) == "table" then pkg["Assets/ids.json"] else nil
+    if typeof(raw) == "string" and raw ~= "" then
+        local ok, decoded = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if ok and typeof(decoded) == "table" then
+            ids = decoded
+        end
+    end
+    Import._ids = ids
+    return ids
+end
+
+function Import.RemoteOrLocal(folder: string, name: string, localPath: string): string
+    local ids = Import.AssetIds()
+    local group = ids[folder]
+    local value = if typeof(group) == "table" then group[name] else nil
+    local id: string? = nil
+    if typeof(value) == "number" then
+        id = string.format("%d", value)
+    elseif typeof(value) == "string" and value ~= "" then
+        id = value
+    end
+    if id ~= nil then
+        return "rbxassetid://" .. id
+    end
+    local ok, asset = pcall(Import.Asset, localPath)
+    if ok and typeof(asset) == "string" then
+        return asset
+    end
+    return ""
+end
+
 function Import.Asset(assetPath: string): string
     assetPath = normalizePath(assetPath)
     local fileName = getFileName(assetPath)
 
-    if Import._assetCache[fileName] then
-        return Import._assetCache[fileName]
-    end
-
-    local localFilePath = Import.StorageFolder .. "/" .. fileName
-    local localDirectory = Import.StorageFolder
-    local customAssetFn = getCustomAssetLoader()
-
-    if typeof(isfile) == "function" and isfile(localFilePath) and customAssetFn then
-        local ok, customAsset = pcall(customAssetFn, localFilePath)
-        if ok and customAsset then
-            Import._assetCache[fileName] = customAsset
-            return customAsset
+    do
+        local ids = Import.AssetIds()
+        local folder = assetPath:match("^Assets/([^/]+)/") or "GDH"
+        local lookupName = fileName:gsub("%.[%w]+$", "")
+        local group = ids[folder]
+        local value = if typeof(group) == "table" then group[lookupName] else nil
+        local id: string? = nil
+        if typeof(value) == "number" then
+            id = string.format("%d", value)
+        elseif typeof(value) == "string" and value ~= "" then
+            id = value
+        end
+        if id ~= nil then
+            return "rbxassetid://" .. id
         end
     end
 
@@ -220,6 +260,36 @@ function Import.Asset(assetPath: string): string
         end
     end
 
+    local storageName = fileName:gsub("[^%w%-%._]", "_")
+    if storageName == "" then
+        storageName = "asset"
+    end
+    if b64Data then
+        local hash = 5381
+        for i = 1, #b64Data do
+            hash = (hash * 33 + b64Data:byte(i)) % 4294967296
+        end
+        local suffix = string.format("%x", hash)
+        local stem, ext = storageName:match("^(.-)(%.[%w]+)$")
+        storageName = if stem ~= nil then stem .. "_" .. suffix .. ext else storageName .. "_" .. suffix
+    end
+
+    if Import._assetCache[storageName] then
+        return Import._assetCache[storageName]
+    end
+
+    local localFilePath = Import.StorageFolder .. "/" .. storageName
+    local localDirectory = Import.StorageFolder
+    local customAssetFn = getCustomAssetLoader()
+
+    if typeof(isfile) == "function" and isfile(localFilePath) and customAssetFn then
+        local ok, customAsset = pcall(customAssetFn, localFilePath)
+        if ok and customAsset then
+            Import._assetCache[storageName] = customAsset
+            return customAsset
+        end
+    end
+
     if b64Data then
         ensureDirectory(localDirectory)
         local decodeFn = genv.GDH_B64DECODE or b64decode
@@ -231,7 +301,7 @@ function Import.Asset(assetPath: string): string
             if customAssetFn then
                 local s, customAsset = pcall(customAssetFn, localFilePath)
                 if s and customAsset then
-                    Import._assetCache[fileName] = customAsset
+                    Import._assetCache[storageName] = customAsset
                     return customAsset
                 end
             end
@@ -257,7 +327,7 @@ function Import.Asset(assetPath: string): string
                 if customAssetFn then
                     local s, customAsset = pcall(customAssetFn, localFilePath)
                     if s and customAsset then
-                        Import._assetCache[fileName] = customAsset
+                        Import._assetCache[storageName] = customAsset
                         return customAsset
                     end
                 end

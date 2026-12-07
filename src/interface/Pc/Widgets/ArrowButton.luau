@@ -63,7 +63,7 @@ local function ArrowButton(config: ArrowButtonConfig): ImageButton
 
     local H = Theme.Layout.ComboHeight
 
-    local ARROW_IMAGE = "rbxassetid://124876571422197"
+    local ARROW_IMAGE = Theme.Colors.ArrowIcon or ""
     local rotations = {
         Down = 0, Up = 180, Left = 90, Right = -90,
     }

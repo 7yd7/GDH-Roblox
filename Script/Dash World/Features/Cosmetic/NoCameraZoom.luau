@@ -20,7 +20,7 @@ function NoCameraZoom.Setup(window)
         Name = "No Camera Zoom",
         Default = false,
         Description = "The camera zoom setter always receives its initial value",
-        Cheating = false,
+        Cheating = true,
         OnEnable = function()
             local locked = setmetatable({}, { __mode = "k" })
             local saved = setmetatable({}, { __mode = "k" })

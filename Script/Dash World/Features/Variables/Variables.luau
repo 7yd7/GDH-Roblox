@@ -598,7 +598,7 @@ function Variables.Setup(window)
     applyCategory()
 
     inputRow = window:AddInputRow({
-        Hint = "Value",
+        Hint = "",
         Text = "",
     })
     textBox = findTextBox(inputRow)

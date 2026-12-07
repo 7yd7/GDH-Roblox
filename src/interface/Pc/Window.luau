@@ -139,13 +139,13 @@ function Window.new(config: WindowConfig)
     down.BorderSizePixel = 0
     down.ClipsDescendants = true
     down.Position = UDim2.fromOffset(
-        0, (if self._popup then 0 else Theme.Layout.HeaderHeight + 1))
+        0, (if self._popup then 0 else 22))
     if self._popup then
         down.Size = UDim2.new(1, 0, 0, 0)
         down.AutomaticSize = Enum.AutomaticSize.Y
         root.ClipsDescendants = false
     else
-        down.Size = UDim2.new(1, 0, 1, -(Theme.Layout.HeaderHeight + 1))
+        down.Size = UDim2.new(1, 0, 1, -22)
         root.ClipsDescendants = true
     end
 
@@ -236,7 +236,7 @@ function Window.new(config: WindowConfig)
 
     local listLayout = Instance.new("UIListLayout")
     listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    listLayout.Padding = UDim.new(0, Theme.Layout.RowPadding)
+    listLayout.Padding = UDim.new(0, 4)
     listLayout.Parent = list
     self._listLayout = listLayout
 
@@ -257,7 +257,7 @@ function Window.new(config: WindowConfig)
     top.Active = true
     top.BackgroundTransparency = 1
     top.BorderSizePixel = 0
-    top.Size = UDim2.new(1, 0, 0, Theme.Layout.HeaderHeight)
+    top.Size = UDim2.new(1, 0, 0, 21)
     top.ZIndex = zIndex + 2
     top.Parent = root
     self._top = top
@@ -288,7 +288,7 @@ function Window.new(config: WindowConfig)
     titleLabel.FontFace = Theme.GetFontFace()
     titleLabel.Text = self._title
     titleLabel.TextColor3 = Theme.Colors.TextPrimary
-    titleLabel.TextSize = Theme.Font.Title
+    titleLabel.TextSize = 17
     titleLabel.TextTransparency = Theme.Colors.WindowBGTransparent
     titleLabel.TextWrapped = true
     titleLabel.TextYAlignment = Enum.TextYAlignment.Center
@@ -302,7 +302,7 @@ function Window.new(config: WindowConfig)
         closeBtn.BackgroundTransparency = 1
         closeBtn.BorderSizePixel = 0
         closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-        closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
+        closeBtn.Position = UDim2.new(1, -5, 0.449999988, 0)
         closeBtn.Size = Theme.Layout.CloseButtonSize
         closeBtn.Image = Theme.Colors.CloseIcon
         closeBtn.ZIndex = zIndex + 5

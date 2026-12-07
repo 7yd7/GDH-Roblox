@@ -20,7 +20,7 @@ function ShowHitboxes.Setup(window)
         Name = "Show Hitboxes",
         Default = false,
         Description = "Uses the level's native hitbox renderers for both players and objects",
-        Cheating = false,
+        Cheating = true,
         OnEnable = function()
             local states = setmetatable({}, { __mode = "k" })
             local shown = setmetatable({}, { __mode = "k" })

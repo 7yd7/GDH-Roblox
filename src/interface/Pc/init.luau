@@ -99,6 +99,7 @@ function GDH_UI.CreateLib(config: LibConfig?)
 
     if genv.Import and genv.Import.Asset then
         Theme.InitFont(genv.Import.Asset)
+        Theme.InitAssets(genv.Import)
     end
 
     local function runtimeFolderName(): string
