@@ -1946,6 +1946,8 @@ RunService.RenderStepped:Connect(function(dt)
         refreshFastVariables(activeLevel, scene, live)
     end
 
+    genv.GDH_CHEAT_INDICATOR_RED = inLevel and cheatedInCurrentAttempt == true
+
     local noclip = noclipEnabled()
     local pressed = next(pressedInputs) ~= nil
     for _, record in ipairs(records) do

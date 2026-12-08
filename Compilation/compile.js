@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT = path.join(__dirname, 'compiled.luau');
+const OUT = path.join(ROOT, 'Loader.luau');
 const ENTRY = fs.existsSync(path.join(ROOT, 'src', 'init.luau'))
     ? 'src/init.luau'
     : 'src/interface/Pc/init.luau';
@@ -22,6 +22,7 @@ function walk(dir, root, entries) {
         if (item.isDirectory()) {
             walk(full, root, entries);
         } else {
+            if (full === OUT) continue;
             if (SKIP_FILES.has(item.name)) continue;
             if (SKIP_ASSETS.has(item.name)) continue;
             const ext = path.extname(item.name).toLowerCase();

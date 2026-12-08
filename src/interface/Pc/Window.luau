@@ -129,6 +129,7 @@ function Window.new(config: WindowConfig)
     inputSink.Modal = true
     inputSink.ZIndex = math.max(0, zIndex - 1)
     inputSink.Parent = root
+    self._inputSink = inputSink
 
     local down
 
@@ -475,7 +476,8 @@ function Window:_setupDrag()
                 if self._resizeHandle and obj == self._resizeHandle then
                     return
                 end
-                if (obj:IsDescendantOf(self.Root) or obj == self.Root)
+                if obj ~= self._inputSink
+                    and (obj:IsDescendantOf(self.Root) or obj == self.Root)
                     and (obj:IsA("GuiButton") or obj:IsA("TextBox"))
                 then
                     return
@@ -502,13 +504,27 @@ function Window:_setupDrag()
         connList = self._list.InputBegan:Connect(handleBodyBegin)
     end
 
+    local connSink = nil
+    if self._inputSink then
+        connSink = self._inputSink.InputBegan:Connect(handleBodyBegin)
+    end
+
     local conn2 = game:GetService("UserInputService").InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or
                          input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
+            local newX = startPos.X.Offset + delta.X
+            local newY = startPos.Y.Offset + delta.Y
+            local parent = self.Root.Parent
+            if parent ~= nil and parent:IsA("GuiBase2d") then
+                local vp = parent.AbsoluteSize
+                local size = self.Root.AbsoluteSize
+                newX = math.clamp(newX, 0, math.max(0, vp.X - size.X))
+                newY = math.clamp(newY, 0, math.max(0, vp.Y - size.Y))
+            end
             self.Root.Position = UDim2.new(
-                startPos.X.Scale, startPos.X.Offset + delta.X,
-                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+                startPos.X.Scale, newX,
+                startPos.Y.Scale, newY
             )
         end
     end)
@@ -533,6 +549,9 @@ function Window:_setupDrag()
     end
     if connList then
         table.insert(self._connections, connList)
+    end
+    if connSink then
+        table.insert(self._connections, connSink)
     end
     table.insert(self._connections, conn2)
     table.insert(self._connections, conn3)
@@ -1007,7 +1026,28 @@ function Window:_setupOutsideClose()
     table.insert(self._connections, conn)
 end
 
+local function releaseFocusWithin(scope: Instance?)
+    local focused = game:GetService("UserInputService"):GetFocusedTextBox()
+    if focused == nil then
+        return
+    end
+    if scope ~= nil and not focused:IsDescendantOf(scope) then
+        return
+    end
+
+    local genv = (typeof(getgenv) == "function" and getgenv()) or {}
+    local keyboard = genv.GDH_Keyboard
+    if typeof(keyboard) == "table" and typeof(keyboard.Cancel) == "function" then
+        pcall(keyboard.Cancel)
+        return
+    end
+    pcall(function()
+        focused:ReleaseFocus()
+    end)
+end
+
 function Window:Hide()
+    releaseFocusWithin(self.Root)
     self.Root.Visible = false
 end
 
@@ -1305,6 +1345,7 @@ function Window:ToggleCollapse()
 
     if self._collapsed then
         self._expandedHeight = self.Root.Size.Y.Offset
+        releaseFocusWithin(self._down)
         self._down.Visible = false
         self._list.Visible = false
         self.Root.Size = UDim2.new(

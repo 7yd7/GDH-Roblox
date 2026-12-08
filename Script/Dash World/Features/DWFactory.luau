@@ -102,6 +102,12 @@ function Factory.Toggle(window, options)
         if type(options.Callback) == "function" then
             options.Callback(enabled)
         end
+
+        local rowApis = genv.GDH_ToggleRowApis
+        local rowApi = if type(rowApis) == "table" and wrapper.Row ~= nil then rowApis[wrapper.Row] else nil
+        if type(rowApi) == "table" and type(rowApi.SetStateSilent) == "function" then
+            pcall(rowApi.SetStateSilent, enabled)
+        end
     end
 
     function wrapper.IsEnabled()

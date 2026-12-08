@@ -16,34 +16,41 @@ function AutoSafeMode.Setup(window)
     if not F then
         return
     end
+
+    local function safeModeSession(): any
+        local sessions = genv.GDH_DW_TOGGLE_SESSIONS
+        local session = type(sessions) == "table" and sessions["Safe Mode"] or nil
+        if type(session) == "table"
+            and type(session.Set) == "function"
+            and type(session.IsEnabled) == "function"
+        then
+            return session
+        end
+        return nil
+    end
+
+    local function step()
+        local session = safeModeSession()
+        if session == nil then
+            return
+        end
+        local isRed = genv.GDH_CHEAT_INDICATOR_RED == true
+        local okActive, isActive = pcall(session.IsEnabled)
+        if not okActive then
+            return
+        end
+        if (isActive == true) ~= isRed then
+            pcall(session.Set, isRed)
+        end
+    end
+
     F.Toggle(window, {
         Name = "Auto Safe Mode",
         Default = false,
         Cheating = false,
-        Description = "Attempt and completion traffic is answered locally before every level starts",
-
         OnEnable = function()
-            local begin = function()
-                return { ok = true }
-            end
-            local attempt = function()
-                return { ok = true, body = {} }
-            end
-            local finish = function()
-                return { ok = true, body = { result = {} } }
-            end
-            local responses = {
-                LevelBegin = begin,
-                LevelAttempt = attempt,
-                LevelEnd = finish,
-            }
-            return F.HookNetwork("dw_autosafe_network", function(original, self, method, ...)
-                local response = responses[method]
-                if type(response) == "function" then
-                    return response()
-                end
-                return original(self, method, ...)
-            end)
+            step()
+            return F.Heartbeat(step, 0.1)
         end,
     })
 end

@@ -19,8 +19,8 @@ function NoCameraMove.Setup(window)
     F.Toggle(window, {
         Name = "No Camera Move",
         Default = false,
+        Cheating = true,
         Description = "Camera movement channels are redirected to no-ops",
-        Cheating = false,
         OnEnable = function()
             local hooks = {}
             for _, name in ipairs({ "TickCameraMovement", "SetCameraX", "SetCameraY", "SetOffsetX", "SetOffsetY", "Shake" }) do

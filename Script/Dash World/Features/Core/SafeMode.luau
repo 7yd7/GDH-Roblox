@@ -18,7 +18,7 @@ function SafeMode.Setup(window)
     F.Toggle(window, {
         Name = "Safe Mode",
         Default = false,
-        Description = "Attempts, completions and rewards are never submitted to the server",
+        Description = "Disables progress on levels",
         OnEnable = function()
             local begin = function()
                 return { ok = true }

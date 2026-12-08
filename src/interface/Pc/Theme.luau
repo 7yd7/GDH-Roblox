@@ -303,7 +303,7 @@ function Theme.InitAssets(importTable: any)
     Theme.Colors.PanelBG = resolve("GDH-Pc", "down", "Assets/GDH-Pc/down.png")
     Theme.Colors.HeaderBGImage = resolve("GDH-Pc", "Top", "Assets/GDH-Pc/Top.png")
     Theme.Colors.CloseIcon = resolve("GDH-Pc", "close", "Assets/GDH-Pc/close.png")
-    Theme.Colors.DroplistArrow = resolve("GDH-Pc", "droplist", "Assets/GDH-Pc/droplist.png")
+    Theme.Colors.DroplistArrow = resolve("GDH-Pc", "Arrow", "Assets/GDH-Pc/Arrow.png")
     Theme.Colors.ArrowIcon = resolve("GDH-Pc", "files", "Assets/GDH-Pc/files.png")
     Theme.Colors.InfoIcon = resolve("GDH-Pc", "show", "Assets/GDH-Pc/show.png")
 end

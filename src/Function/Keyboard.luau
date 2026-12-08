@@ -72,6 +72,22 @@ function Keyboard.ReleaseTraps(): ()
     end
 end
 
+function Keyboard.Cancel(): ()
+    wanted = nil
+    wantedUntil = 0
+    if stopRenderLoop ~= nil then
+        stopRenderLoop()
+    end
+    local focused = safe(function()
+        return UserInputService:GetFocusedTextBox()
+    end)
+    if focused ~= nil then
+        pcall(function()
+            focused:ReleaseFocus()
+        end)
+    end
+end
+
 local function contains(box: TextBox, position: Vector3): boolean
     local ok, inside = pcall(function()
         if box.Visible == false then
@@ -255,6 +271,36 @@ end
 local genv = (typeof(getgenv) == "function" and getgenv())
     or (typeof(_G) == "table" and _G)
     or {}
+
+RunService.Heartbeat:Connect(function()
+    local focused = safe(function()
+        return UserInputService:GetFocusedTextBox()
+    end)
+    if focused == nil then
+        return
+    end
+    local ui = genv.GDH_UI
+    local screen = if typeof(ui) == "table" then ui._screenGui else nil
+    if typeof(screen) ~= "Instance" or not focused:IsDescendantOf(screen) then
+        return
+    end
+    local hidden = screen.Enabled ~= true
+    local node: Instance? = focused
+    while not hidden and node ~= nil and node ~= screen do
+        if node:IsA("GuiObject") and (node :: GuiObject).Visible == false then
+            hidden = true
+            break
+        end
+        node = node.Parent
+    end
+    if hidden then
+        wanted = nil
+        pcall(function()
+            (focused :: TextBox):ReleaseFocus()
+        end)
+    end
+end)
+
 genv.GDH_Keyboard = Keyboard
 
 return Keyboard

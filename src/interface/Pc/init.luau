@@ -597,6 +597,18 @@ function GDH_UI:Toggle()
     self._targetProgress = targetProgress
     if targetProgress == 1 then
         Keyboard.ReleaseTraps()
+    else
+        local keyboard = genv.GDH_Keyboard
+        if typeof(keyboard) == "table" and typeof(keyboard.Cancel) == "function" then
+            pcall(keyboard.Cancel)
+        else
+            local focused = UserInputService:GetFocusedTextBox()
+            if focused ~= nil then
+                pcall(function()
+                    focused:ReleaseFocus()
+                end)
+            end
+        end
     end
 
     if self._fadeTweenId ~= nil then

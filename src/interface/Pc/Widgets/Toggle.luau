@@ -309,6 +309,17 @@ local function Toggle(config: ToggleConfig): Frame
             toggle()
         end
     end
+
+    function api.SetStateSilent(newState: boolean)
+        if state == newState then
+            return
+        end
+        state = newState
+        targetT = if state then 1 else 0
+        track.Name = if state then "On" else "Off"
+        row:SetAttribute("State", state)
+        ensureLoop()
+    end
     function api.GetState(): boolean
         return state
     end

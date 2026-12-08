@@ -20,7 +20,7 @@ function NoMirror.Setup(window)
         Name = "No Mirror",
         Default = false,
         Description = "Mirror changes are forced back to the unmirrored state",
-        Cheating = false,
+        Cheating = true,
         OnEnable = function()
             return {
                 F.HookLevel("setMirrored", "dw_nomirror_set", function(original, level)

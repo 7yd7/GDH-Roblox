@@ -455,7 +455,21 @@ local function Dropdown(config: DropdownConfig): Frame
                 return
             end
             task.defer(function()
-                if not open or lastInsideInput == input then
+                if not open then
+                    return
+                end
+
+                local pt = input.Position
+                local margin = 6
+                local function inside(obj: GuiObject?): boolean
+                    if obj == nil then
+                        return false
+                    end
+                    local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+                    return pt.X >= p.X - margin and pt.X <= p.X + s.X + margin
+                        and pt.Y >= p.Y - margin and pt.Y <= p.Y + s.Y + margin
+                end
+                if inside(box) or inside(popup) then
                     return
                 end
                 closePopup()
