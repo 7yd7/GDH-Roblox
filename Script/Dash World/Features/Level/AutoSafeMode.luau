@@ -29,18 +29,53 @@ function AutoSafeMode.Setup(window)
         return nil
     end
 
+    local lastRed: boolean? = nil
+    local lastSafe: boolean? = nil
+    local paused = false
+    local autoOwned = false
+
     local function step()
         local session = safeModeSession()
         if session == nil then
             return
         end
-        local isRed = genv.GDH_CHEAT_INDICATOR_RED == true
         local okActive, isActive = pcall(session.IsEnabled)
         if not okActive then
             return
         end
-        if (isActive == true) ~= isRed then
-            pcall(session.Set, isRed)
+        local isRed = genv.GDH_CHEAT_INDICATOR_RED == true
+
+        if lastSafe == nil then
+            lastSafe = isActive
+            lastRed = isRed
+            if isActive then
+
+                paused = true
+            end
+        elseif isRed ~= lastRed then
+            lastRed = isRed
+            paused = false
+        end
+
+        if isActive ~= lastSafe then
+
+            paused = true
+            autoOwned = false
+        end
+        lastSafe = isActive
+
+        if paused then
+            return
+        end
+
+        if isRed and not isActive then
+            pcall(session.Set, true)
+            autoOwned = true
+            lastSafe = true
+        elseif not isRed and isActive and autoOwned then
+            pcall(session.Set, false)
+            autoOwned = false
+            lastSafe = false
         end
     end
 
@@ -49,6 +84,10 @@ function AutoSafeMode.Setup(window)
         Default = false,
         Cheating = false,
         OnEnable = function()
+            lastRed = nil
+            lastSafe = nil
+            paused = false
+            autoOwned = false
             step()
             return F.Heartbeat(step, 0.1)
         end,

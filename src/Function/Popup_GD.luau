@@ -104,12 +104,6 @@ end
 Popup_GD.Format = Popup_GD.Text
 
 local fontPusab: Font = Font.fromEnum(Enum.Font.GothamBlack)
-do
-    local ok, face = pcall(Import.Font, "Assets/GD/PUSAB___.otf", "Pusab")
-    if ok and face ~= nil then
-        fontPusab = face
-    end
-end
 
 local fontBody: Font = Font.new("rbxasset://fonts/families/GoogleSans.json", Enum.FontWeight.Regular)
 
@@ -377,6 +371,12 @@ function Popup_GD.Create(config: PopupConfig?): ScreenGui?
     okGradient.Rotation = titleGradient.Rotation
     okGradient.Color = titleGradient.Color
     okGradient.Parent = okLabel
+
+    Import.FontAsync("Assets/GD/PUSAB___.otf", "Pusab", function(face)
+        fontPusab = face
+        if title.Parent then title.FontFace = face end
+        if okLabel.Parent then okLabel.FontFace = face end
+    end)
 
     local BODY_GAP = 10
     local held = false

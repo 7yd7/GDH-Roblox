@@ -57,12 +57,6 @@ local function applyResponsive(panel: Instance?)
 end
 
 local fontPusab: Font = Font.fromEnum(Enum.Font.GothamBlack)
-do
-    local ok, face = pcall(Import.Font, "Assets/GD/PUSAB___.otf", "Pusab")
-    if ok and face ~= nil then
-        fontPusab = face
-    end
-end
 
 local fontBody: Font = Font.new("rbxasset://fonts/families/GoogleSans.json", Enum.FontWeight.Regular)
 
@@ -395,6 +389,12 @@ function LoadingScreen.Show(config: LoadingConfig?): LoadingController?
     cancelGradient.Rotation = titleGradient.Rotation
     cancelGradient.Color = titleGradient.Color
     cancelGradient.Parent = cancelLabel
+
+    Import.FontAsync("Assets/GD/PUSAB___.otf", "Pusab", function(face)
+        fontPusab = face
+        if title.Parent then title.FontFace = face end
+        if cancelLabel.Parent then cancelLabel.FontFace = face end
+    end)
 
     local activeBarTween: Tween? = nil
     local inputEndedConn: RBXScriptConnection? = nil

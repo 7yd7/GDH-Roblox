@@ -8,11 +8,6 @@ if not Import then
     Import = require(script.Parent["Function"]["Import"])
 end
 
-local Popup_GD = Import("Function/Popup_GD")
-genv.GDH_POPUP_GD = Popup_GD
-
-local Conceal = Import("Function/Conceal")
-
 local UserInputService = game:GetService("UserInputService")
 local UI = genv.GDH_UI
 
@@ -26,23 +21,19 @@ local device = if isTouch then "touch screen" else "keyboard"
 local action = if isTouch then "tap" else "press"
 local target = if isTouch then "the GDH button" else ('' .. toggleKeyName .. '')
 
-genv.GDH_INFO_TEXT = Popup_GD.Text(
-    'Hi! It seems you\'re using a <font color="#ff0000"><b>' .. device .. '</b></font>.\nTo '
-    .. 'Open interface you need to\n' .. action .. ' <font color="#FFFF00"><b>' .. target .. '</b></font> in this game.'
-)
-
-genv.GDH_READY_TEXT = Popup_GD.Text(
-    'GDH is already running.\n'
-    .. 'The interface is ready.\n'
-    .. action .. ' <font color="#FFFF00"><b>' .. target .. '</b></font> to open it.'
-)
-
 if genv.GDH_LOADING == true then
     return
 end
 
 if UI and UI._screenGui and UI._screenGui.Parent then
     task.defer(function()
+        local Popup_GD = Import("Function/Popup_GD")
+        genv.GDH_POPUP_GD = Popup_GD
+        genv.GDH_READY_TEXT = Popup_GD.Text(
+            'GDH is already running.\n'
+            .. 'The interface is ready.\n'
+            .. action .. ' <font color="#FFFF00"><b>' .. target .. '</b></font> to open it.'
+        )
         local okInfo, InfoScreen = pcall(Import, "interface/GD/InfoScreen")
         if okInfo and InfoScreen and typeof(InfoScreen.Show) == "function" then
             InfoScreen.Show({
@@ -62,8 +53,9 @@ end
 
 genv.GDH_LOADING = true
 
-local loading: any = nil
-do
+local loading: any = genv.GDH_EARLY_LOADING
+genv.GDH_EARLY_LOADING = nil
+if loading == nil then
     local okLoading, LoadingScreen = pcall(Import, "interface/GD/LoadingScreen")
     if okLoading and LoadingScreen and typeof(LoadingScreen.Show) == "function" then
         loading = LoadingScreen.Show({
@@ -89,6 +81,16 @@ do
         })
     end
 end
+
+local Popup_GD = Import("Function/Popup_GD")
+genv.GDH_POPUP_GD = Popup_GD
+
+genv.GDH_INFO_TEXT = Popup_GD.Text(
+    'Hi! It seems you\'re using a <font color="#ff0000"><b>' .. device .. '</b></font>.\nTo '
+    .. 'Open interface you need to\n' .. action .. ' <font color="#FFFF00"><b>' .. target .. '</b></font> in this game.'
+)
+
+local Conceal = Import("Function/Conceal")
 
 local function isLoadingCancelled(): boolean
     if loading and typeof(loading.IsCancelled) == "function" and loading.IsCancelled() then

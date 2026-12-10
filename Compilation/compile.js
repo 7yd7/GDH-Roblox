@@ -52,7 +52,7 @@ function luaEscape(str) {
     return out + '"';
 }
 
-const B64_DECODER = `local genv = (typeof(getgenv) == "function" and getgenv())
+const BOOTSTRAP = `local genv = (typeof(getgenv) == "function" and getgenv())
     or (typeof(_G) == "table" and _G)
     or (typeof(shared) == "table" and shared)
     or (typeof(getfenv) == "function" and getfenv())
@@ -62,30 +62,41 @@ local PACKAGE = genv.GDH_PACKAGE or {}
 local MODULES = genv.GDH_MODULES or {}
 genv.GDH_PACKAGE = PACKAGE
 genv.GDH_MODULES = MODULES
+`;
 
-genv.GDH_B64DECODE = genv.GDH_B64DECODE or function(data)
-    local b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    local lookup = {}
-    for i = 1, 64 do lookup[b64chars:sub(i, i)] = i - 1 end
-    local out = {}
-    local bits = 0
-    local value = 0
-    for i = 1, #data do
-        local c = data:sub(i, i)
-        if c == "=" then break end
-        local n = lookup[c]
-        if n then
-            value = value * 64 + n
-            bits = bits + 6
-            if bits >= 8 then
-                bits = bits - 8
-                out[#out + 1] = string.char(math.floor(value / 2 ^ bits) % 256)
-                value = value % 2 ^ bits
-            end
+const EARLY_SHOW = `local earlyUi = genv.GDH_UI
+if genv.GDH_LOADING ~= true and not (earlyUi and earlyUi._screenGui and earlyUi._screenGui.Parent) then
+    local importFactory = MODULES["src/Function/Import.luau"]
+    local earlyImport = if importFactory then importFactory() else nil
+    if earlyImport then
+        genv.GDH_EARLY_IMPORT = earlyImport
+        local okScreen, LoadingScreen = pcall(earlyImport, "interface/GD/LoadingScreen")
+        if okScreen and LoadingScreen and typeof(LoadingScreen.Show) == "function" then
+            genv.GDH_EARLY_LOADING = LoadingScreen.Show({
+                Name = "GDH_LoadingScreen",
+                Title = "Loading",
+                Body = "Initializing...",
+                ButtonText = "Cancel",
+                Width = 0.34,
+                Height = 0.40,
+                Dim = 0.41,
+                PanelWidth = 0.42,
+                OnCancel = function()
+                    genv.GDH_LOADING = false
+                    if typeof(genv.GDH_Kill) == "function" then
+                        pcall(genv.GDH_Kill)
+                    elseif genv.GDH_UI and genv.GDH_UI._screenGui then
+                        pcall(function()
+                            genv.GDH_UI._screenGui:Destroy()
+                        end)
+                        genv.GDH_UI = nil
+                    end
+                end,
+            })
         end
     end
-    return table.concat(out)
 end
+task.wait()
 `;
 
 const assetEntries = [];
@@ -112,17 +123,47 @@ for (const e of entries) {
     }
 }
 
-let output = B64_DECODER.trim() + '\n\n';
+function takeEntry(list, prefix) {
+    const index = list.findIndex((entry) => entry.startsWith(prefix));
+    if (index === -1) return null;
+    return list.splice(index, 1)[0];
+}
+
+const earlyEntries = [
+    takeEntry(dataEntries, 'PACKAGE["Assets/ids.json"]'),
+    takeEntry(assetEntries, 'PACKAGE["Assets/GD/PUSAB___.otf"]'),
+    takeEntry(assetEntries, 'PACKAGE["PUSAB___.otf"]'),
+    takeEntry(moduleEntries, 'MODULES["src/Function/Import.luau"]'),
+    takeEntry(moduleEntries, 'MODULES["src/interface/GD/LoadingScreen.luau"]'),
+].filter(Boolean);
+
+let output = BOOTSTRAP.trim() + '\n\n';
+output += earlyEntries.join('\n') + '\n\n';
+output += EARLY_SHOW.trim() + '\n\n';
 output += assetEntries.join('\n') + '\n\n';
 output += dataEntries.join('\n') + '\n\n';
 output += moduleEntries.join('\n') + '\n\n';
-output += `local Import = MODULES["src/Function/Import.luau"]()
-
-if Import then
-    return Import(${JSON.stringify(ENTRY)})
-else
+output += `local Import = genv.GDH_EARLY_IMPORT or MODULES["src/Function/Import.luau"]()
+genv.GDH_EARLY_IMPORT = nil
+if not Import then
     warn("[GDH Compilation] Failed to initialize Import module.")
+    return
 end
+
+local ok, result = pcall(function()
+    return Import(${JSON.stringify(ENTRY)})
+end)
+
+if not ok then
+    if genv.GDH_EARLY_LOADING then
+        pcall(function()
+            genv.GDH_EARLY_LOADING.Close()
+        end)
+        genv.GDH_EARLY_LOADING = nil
+    end
+    error(result, 0)
+end
+return result
 `;
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });

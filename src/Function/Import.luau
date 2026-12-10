@@ -9,7 +9,7 @@ local Import = {
     _cache = {},
     _assetCache = {},
     _fontCache = {},
-    BaseURL = genv.GDH_BASE_URL or "http://localhost:4000" or "https://github.com/7yd7/GDH-Roblox/main",
+    BaseURL = genv.GDH_BASE_URL or "http://localhost:4000",
     StorageFolder = "GDH/Assets",
 }
 
@@ -395,6 +395,16 @@ function Import.Font(assetPath: string, familyName: string?): Font?
 
     Import._fontCache[cacheKey] = face
     return face
+end
+
+function Import.FontAsync(assetPath: string, familyName: string?, onReady: ((Font) -> ())?): ()
+    task.spawn(function()
+        task.wait()
+        local ok, face = pcall(Import.Font, assetPath, familyName)
+        if ok and face ~= nil and typeof(onReady) == "function" then
+            pcall(onReady, face)
+        end
+    end)
 end
 
 function Import.JSON(path: string): any
