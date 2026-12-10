@@ -3,6 +3,8 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'Loader.luau');
+const MAIN_OUT = path.join(ROOT, 'Main.luau');
+const BASE_URL = process.env.GDH_BASE_URL || 'https://raw.githubusercontent.com/7yd7/GDH-Roblox/main';
 const ENTRY = fs.existsSync(path.join(ROOT, 'src', 'init.luau'))
     ? 'src/init.luau'
     : 'src/interface/Pc/init.luau';
@@ -22,7 +24,7 @@ function walk(dir, root, entries) {
         if (item.isDirectory()) {
             walk(full, root, entries);
         } else {
-            if (full === OUT) continue;
+            if (full === OUT || full === MAIN_OUT) continue;
             if (SKIP_FILES.has(item.name)) continue;
             if (SKIP_ASSETS.has(item.name)) continue;
             const ext = path.extname(item.name).toLowerCase();
@@ -166,12 +168,90 @@ end
 return result
 `;
 
-fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(OUT, output);
+const infoPath = path.join(ROOT, 'src', 'info.json');
+let version = 'dev';
+try {
+    version = JSON.parse(fs.readFileSync(infoPath, 'utf8')).version || version;
+} catch (err) {
+    console.warn(`[GDH Compilation] Could not read ${infoPath}: ${err.message}`);
+}
+const LOADER = `
+local hasFiles = typeof(isfile) == "function"
+    and typeof(readfile) == "function"
+    and typeof(writefile) == "function"
+
+local ok, body = pcall(function()
+    return game:HttpGet(${JSON.stringify(BASE_URL + '/src/info.json')}, true)
+end)
+local version = ok and typeof(body) == "string" and body:match('"version"%s*:%s*"([^"]+)"') or nil
+local mark = version and ("--GDH " .. version .. "\\n") or nil
+
+local function readCache(): string?
+    if not hasFiles then
+        return nil
+    end
+    local read, content = pcall(readfile, "GDH/main.luau")
+    if not read or typeof(content) ~= "string" then
+        return nil
+    end
+    local header = content:match("^(%-%-GDH [^\\n]*\\n)")
+    if not header or (mark and header ~= mark) then
+        return nil
+    end
+    return content:sub(#header + 1)
+end
+
+local function writeCache(source: string)
+    if not hasFiles or not mark then
+        return
+    end
+    pcall(function()
+        if typeof(makefolder) == "function" and typeof(isfolder) == "function" and not isfolder("GDH") then
+            makefolder("GDH")
+        end
+        writefile("GDH/main.luau", mark .. source)
+    end)
+end
+
+local function download(): string
+    local ok, source = pcall(function()
+        return game:HttpGet(${JSON.stringify(BASE_URL + '/Main.luau')}, true)
+    end)
+    if not ok or typeof(source) ~= "string" or source == "" or source:sub(1, 1) == "<" then
+        error("[GDH] Failed to download the bundle: " .. tostring(source), 0)
+    end
+    return source
+end
+
+local source = readCache()
+local chunk, err = nil, nil
+if source then
+    chunk, err = loadstring(source, "GDH/Main")
+    if not chunk then
+        source = nil
+    end
+end
+if not source then
+    source = download()
+    chunk, err = loadstring(source, "GDH/Main")
+    if chunk then
+        writeCache(source)
+    end
+end
+if not chunk then
+    error("[GDH] Failed to load the bundle: " .. tostring(err), 0)
+end
+return chunk()
+`;
+
+fs.mkdirSync(path.dirname(MAIN_OUT), { recursive: true });
+fs.writeFileSync(MAIN_OUT, output);
+fs.writeFileSync(OUT, LOADER);
 
 let totalBytes = 0;
 for (const e of entries) totalBytes += fs.statSync(e.full).size;
 
 console.log(`Successfully compiled GDH!`);
 console.log(`Bundled ${entries.length} items (${(totalBytes / 1024).toFixed(1)} KiB raw source).`);
-console.log(`Output: ${OUT} (${(Buffer.byteLength(output) / 1024).toFixed(1)} KiB standalone bundle).`);
+console.log(`Output: ${MAIN_OUT} (${(Buffer.byteLength(output) / 1024).toFixed(1)} KiB bundle, version ${version}).`);
+console.log(`Output: ${OUT} (${(Buffer.byteLength(LOADER) / 1024).toFixed(1)} KiB bootstrap).`);

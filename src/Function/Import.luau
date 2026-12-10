@@ -9,7 +9,7 @@ local Import = {
     _cache = {},
     _assetCache = {},
     _fontCache = {},
-    BaseURL = genv.GDH_BASE_URL or "http://localhost:4000",
+    BaseURL = genv.GDH_BASE_URL or "https://raw.githubusercontent.com/7yd7/GDH-Roblox/main",
     StorageFolder = "GDH/Assets",
 }
 
